@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "652061751245",
+    "project_id": "gen-lang-client-0062587540",
+    "storage_bucket": "gen-lang-client-0062587540.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:652061751245:android:6ce7a82519dc558f417684",
+        "android_client_info": {
+          "package_name": "com.corkboard.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "652061751245-gkhcob7hm61us21k319icfl1gumvqqml.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.corkboard.app",
+            "certificate_hash": "025d0365236dcd33eea4a7212b91bafc85f25f4b"
+          }
+        },
+        {
+          "client_id": "652061751245-eqierj45r5kagkc21ojdvos38182inv7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCLO1SqprpKDNrIVva4gNHzShlw1ypA5Q8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "652061751245-eqierj45r5kagkc21ojdvos38182inv7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

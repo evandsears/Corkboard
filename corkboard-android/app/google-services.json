@@ -1,0 +1,63 @@
+{
+  "project_info": {
+    "project_number": "652061751245",
+    "project_id": "gen-lang-client-0062587540",
+    "storage_bucket": "gen-lang-client-0062587540.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:652061751245:android:82c801741a257810417684",
+        "android_client_info": {
+          "package_name": "com.evandsears.corkboard"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "652061751245-c4840qv15pgh9g4ia2b37shosfqht1df.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.evandsears.corkboard",
+            "certificate_hash": "43f73bacef4b20a31f6b4bb427baa5c881eef51f"
+          }
+        },
+        {
+          "client_id": "652061751245-psjrv1s8v61fr52gf4ll9astuv5qhoo8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.evandsears.corkboard",
+            "certificate_hash": "055d809e3c31f78e2716af8bb622dec17c631d4c"
+          }
+        },
+        {
+          "client_id": "652061751245-vj29lcbn12f08da7ua9ogkpsgq1sk8gt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.evandsears.corkboard",
+            "certificate_hash": "025d0365236dcd33eea4a7212b91bafc85f25f4b"
+          }
+        },
+        {
+          "client_id": "652061751245-eqierj45r5kagkc21ojdvos38182inv7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCLO1SqprpKDNrIVva4gNHzShlw1ypA5Q8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "652061751245-eqierj45r5kagkc21ojdvos38182inv7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

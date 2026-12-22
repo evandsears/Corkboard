@@ -1,0 +1,570 @@
+package com.corkboard.app.ui.main
+
+import android.app.Activity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.corkboard.app.data.model.Entry
+import com.corkboard.app.ui.components.AppHeader
+import com.corkboard.app.ui.components.ComposeBottomSheet
+import com.corkboard.app.ui.components.DeleteConfirmDialog
+import com.corkboard.app.ui.components.GalleryDetailCardDialog
+import com.corkboard.app.ui.components.ImageViewerDialog
+import com.corkboard.app.ui.components.RateAppBottomSheet
+import com.corkboard.app.ui.components.SettingsDialog
+import com.corkboard.app.ui.feed.FeedScreen
+import com.corkboard.app.ui.gallery.GalleryScreen
+import com.corkboard.app.ui.random.RandomScreen
+import com.corkboard.app.ui.stats.StatsScreen
+import com.corkboard.app.util.CorkboardHaptics
+import com.corkboard.app.util.RateAppManager
+import com.corkboard.app.util.rememberWindowAdaptiveInfo
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import dev.chrisbanes.haze.materials.HazeMaterials
+import kotlinx.coroutines.launch
+
+private enum class MainTab(
+    val index: Int,
+    val label: String,
+    val icon: ImageVector
+) {
+    HOME(0, "Home", Icons.Outlined.ViewAgenda),
+    GALLERY(1, "Gallery", Icons.Outlined.Collections),
+    RANDOM(2, "Random", Icons.Outlined.Shuffle),
+    STATS(3, "Stats", Icons.Outlined.PieChart)
+}
+
+@Composable
+fun MainScreen(
+    viewModel: MainViewModel = viewModel(),
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val coroutineScope = rememberCoroutineScope()
+    val hazeState = remember { HazeState() }
+    val adaptiveInfo = rememberWindowAdaptiveInfo()
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val headerHeightDp = with(density) { headerHeightPx.toDp() }
+
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val isDemoMode by viewModel.isDemoMode.collectAsStateWithLifecycle()
+    val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val isLoadingEntries by viewModel.isLoadingEntries.collectAsStateWithLifecycle()
+    val customMoods by viewModel.customMoods.collectAsStateWithLifecycle()
+    val isAdFree by viewModel.isAdFree.collectAsStateWithLifecycle()
+    val removeAdsPrice by viewModel.removeAdsPrice.collectAsStateWithLifecycle()
+
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val isComposeOpen by viewModel.isComposeOpen.collectAsStateWithLifecycle()
+    val editingEntry by viewModel.editingEntry.collectAsStateWithLifecycle()
+    val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
+    val fullScreenImageUrl by viewModel.fullScreenImageUrl.collectAsStateWithLifecycle()
+    val selectedGalleryEntry by viewModel.selectedGalleryEntry.collectAsStateWithLifecycle()
+    val entryToDelete by viewModel.entryToDelete.collectAsStateWithLifecycle()
+    val isRatePromptOpen by viewModel.isRatePromptOpen.collectAsStateWithLifecycle()
+
+    val pagerState = rememberPagerState(
+        initialPage = selectedTab,
+        pageCount = { MainTab.entries.size }
+    )
+
+    val feedGridState = rememberLazyStaggeredGridState()
+    val galleryGridState = rememberLazyGridState()
+    val randomGridState = rememberLazyStaggeredGridState()
+    val statsListState = rememberLazyListState()
+
+    // Sync pager settled page with ViewModel & trigger haptic feedback on swipe
+    LaunchedEffect(pagerState.settledPage) {
+        if (viewModel.selectedTab.value != pagerState.settledPage) {
+            CorkboardHaptics.tabTick(context, view)
+            viewModel.selectedTab.value = pagerState.settledPage
+        }
+    }
+
+    // Sync external selectedTab changes to pager
+    LaunchedEffect(selectedTab) {
+        if (pagerState.currentPage != selectedTab && !pagerState.isScrollInProgress) {
+            pagerState.scrollToPage(selectedTab)
+        }
+    }
+
+    // Stable remembered callbacks to avoid unnecessary recomposition of child tabs
+    val onOpenCompose = remember(viewModel, context, view) {
+        {
+            CorkboardHaptics.fabClick(context, view)
+            viewModel.editingEntry.value = null
+            viewModel.isComposeOpen.value = true
+        }
+    }
+    val onEditEntry = remember(viewModel) {
+        { entry: Entry ->
+            viewModel.editingEntry.value = entry
+            viewModel.isComposeOpen.value = true
+        }
+    }
+    val onToggleFavorite = remember(viewModel) { viewModel::toggleFavorite }
+    val onDeleteEntry = remember(viewModel) {
+        { entry: Entry -> viewModel.entryToDelete.value = entry }
+    }
+    val onImageClick = remember(viewModel) {
+        { url: String -> viewModel.fullScreenImageUrl.value = url }
+    }
+    val onGalleryEntryClick = remember(viewModel) {
+        { entry: Entry -> viewModel.selectedGalleryEntry.value = entry }
+    }
+    val onEntranceAnimationFinished = remember(viewModel) {
+        { viewModel.hasAnimatedFeedCards = true }
+    }
+    val onSelectTab: (Int) -> Unit = remember(
+        viewModel,
+        coroutineScope,
+        pagerState,
+        context,
+        view,
+        feedGridState,
+        galleryGridState,
+        randomGridState,
+        statsListState
+    ) {
+        { tabIndex: Int ->
+            if (pagerState.targetPage != tabIndex) {
+                CorkboardHaptics.tabTick(context, view)
+                viewModel.selectedTab.value = tabIndex
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(tabIndex)
+                }
+            } else {
+                val isScrolled = when (tabIndex) {
+                    MainTab.HOME.index -> feedGridState.firstVisibleItemIndex > 0 || feedGridState.firstVisibleItemScrollOffset > 0
+                    MainTab.GALLERY.index -> galleryGridState.firstVisibleItemIndex > 0 || galleryGridState.firstVisibleItemScrollOffset > 0
+                    MainTab.RANDOM.index -> randomGridState.firstVisibleItemIndex > 0 || randomGridState.firstVisibleItemScrollOffset > 0
+                    MainTab.STATS.index -> statsListState.firstVisibleItemIndex > 0 || statsListState.firstVisibleItemScrollOffset > 0
+                    else -> false
+                }
+                if (isScrolled) {
+                    CorkboardHaptics.tabTick(context, view)
+                    coroutineScope.launch {
+                        when (tabIndex) {
+                            MainTab.HOME.index -> feedGridState.animateScrollToItem(0)
+                            MainTab.GALLERY.index -> galleryGridState.animateScrollToItem(0)
+                            MainTab.RANDOM.index -> randomGridState.animateScrollToItem(0)
+                            MainTab.STATS.index -> statsListState.animateScrollToItem(0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val isShort = adaptiveInfo.isShortScreen
+    val isTablet = adaptiveInfo.isTablet
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (!isTablet) {
+                CorkboardBottomBar(
+                    pagerState = pagerState,
+                    hazeState = hazeState,
+                    isShort = isShort,
+                    onSelectTab = onSelectTab
+                )
+            }
+        },
+        floatingActionButton = {
+            if (!isTablet) {
+                FloatingActionButton(
+                    onClick = onOpenCompose,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(if (isShort) 14.dp else 20.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = if (isShort) 4.dp else 6.dp
+                    ),
+                    modifier = Modifier.size(if (isShort) 46.dp else 60.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add Entry",
+                        modifier = Modifier.size(if (isShort) 22.dp else 28.dp)
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        val screenPadding = PaddingValues(
+            start = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+            end = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+            top = if (headerHeightDp > 0.dp) headerHeightDp + (if (isShort) 4.dp else 8.dp) else (if (isShort) 80.dp else 116.dp),
+            bottom = if (isTablet) innerPadding.calculateBottomPadding() + 24.dp else innerPadding.calculateBottomPadding() + (if (isShort) 54.dp else 80.dp)
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isTablet) {
+                CorkboardNavigationRail(
+                    pagerState = pagerState,
+                    hazeState = hazeState,
+                    onOpenCompose = onOpenCompose,
+                    onSelectTab = onSelectTab
+                )
+
+                VerticalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazeSource(state = hazeState)
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        beyondViewportPageCount = 1,
+                        key = { it }
+                    ) { page ->
+                        when (page) {
+                            0 -> FeedScreen(
+                                entries = entries,
+                                isLoading = isLoadingEntries,
+                                onEditEntry = onEditEntry,
+                                onToggleFavorite = onToggleFavorite,
+                                onDeleteEntry = onDeleteEntry,
+                                onImageClick = onImageClick,
+                                customMoods = customMoods,
+                                contentPadding = screenPadding,
+                                hasAnimatedEntrance = viewModel.hasAnimatedFeedCards,
+                                onEntranceAnimationFinished = onEntranceAnimationFinished,
+                                isAdFree = isAdFree,
+                                listState = feedGridState
+                            )
+                            1 -> GalleryScreen(
+                                entries = entries,
+                                onEntryClick = onGalleryEntryClick,
+                                contentPadding = screenPadding,
+                                isAdFree = isAdFree,
+                                gridState = galleryGridState
+                            )
+                            2 -> RandomScreen(
+                                entries = entries,
+                                onEditEntry = onEditEntry,
+                                onToggleFavorite = onToggleFavorite,
+                                onDeleteEntry = onDeleteEntry,
+                                onImageClick = onImageClick,
+                                customMoods = customMoods,
+                                contentPadding = screenPadding,
+                                isAdFree = isAdFree,
+                                listState = randomGridState
+                            )
+                            3 -> StatsScreen(
+                                entries = entries,
+                                customMoods = customMoods,
+                                contentPadding = screenPadding,
+                                isAdFree = isAdFree,
+                                listState = statsListState
+                            )
+                        }
+                    }
+                }
+
+                AppHeader(
+                    userPhotoUrl = if (isDemoMode && currentUser == null) "☕" else currentUser?.photoUrl?.toString(),
+                    onSettingsClick = remember(viewModel) { { viewModel.isSettingsOpen.value = true } },
+                    hazeState = hazeState,
+                    isCompact = isShort,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .onSizeChanged { headerHeightPx = it.height }
+                )
+            }
+        }
+    }
+
+    // Compose Sheet Dialog
+    if (isComposeOpen) {
+        ComposeBottomSheet(
+            entryToEdit = editingEntry,
+            customMoods = customMoods,
+            onAddCustomMood = { label, emoji, colorHex ->
+                viewModel.addCustomMood(label, emoji, colorHex)
+            },
+            onDeleteCustomMood = { viewModel.deleteCustomMood(it) },
+            onDismiss = {
+                viewModel.isComposeOpen.value = false
+                viewModel.editingEntry.value = null
+            },
+            onSave = { content, mood, image, onError ->
+                viewModel.saveEntry(content, mood, image, onError)
+            }
+        )
+    }
+
+    // Settings Modal
+    if (isSettingsOpen) {
+        val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+        val isDynamicColor by viewModel.isDynamicColorEnabled.collectAsStateWithLifecycle()
+        val reminderMode by viewModel.reminderMode.collectAsStateWithLifecycle()
+        val reminderHour by viewModel.reminderHour.collectAsStateWithLifecycle()
+        val reminderMinute by viewModel.reminderMinute.collectAsStateWithLifecycle()
+
+        SettingsDialog(
+            userEmail = if (isDemoMode && currentUser == null) "Guest Explorer ✨" else currentUser?.email,
+            userPhotoUrl = if (isDemoMode && currentUser == null) "☕" else currentUser?.photoUrl?.toString(),
+            onAvatarChange = { viewModel.updateAvatar(it) },
+            onExportData = { viewModel.exportData() },
+            onImportData = { viewModel.importData(it) },
+            onDeleteAllData = { viewModel.deleteAllData() },
+            onSignOut = {
+                viewModel.isSettingsOpen.value = false
+                viewModel.signOut()
+            },
+            onDismiss = { viewModel.isSettingsOpen.value = false },
+            customMoods = customMoods,
+            onDeleteCustomMood = { viewModel.deleteCustomMood(it) },
+            isAdFree = isAdFree,
+            isDemoMode = isDemoMode,
+            onLoadSamplePosts = { viewModel.loadSamplePosts() },
+            removeAdsPrice = removeAdsPrice,
+            onRemoveAdsClick = {
+                (context as? Activity)?.let { activity ->
+                    viewModel.buyRemoveAds(activity)
+                }
+            },
+            onRestorePurchases = {
+                (context as? Activity)?.let { activity ->
+                    viewModel.restorePurchases(activity)
+                }
+            },
+            themeMode = themeMode,
+            onThemeModeChange = { viewModel.setThemeMode(it) },
+            isDynamicColorEnabled = isDynamicColor,
+            onDynamicColorChange = { viewModel.setDynamicColorEnabled(it) },
+            reminderMode = reminderMode,
+            onReminderModeChange = { viewModel.setReminderMode(it) },
+            reminderHour = reminderHour,
+            reminderMinute = reminderMinute,
+            onReminderTimeChange = { hour, minute -> viewModel.setReminderTime(hour, minute) }
+        )
+    }
+
+    // Full-Screen Image Viewer Dialog
+    fullScreenImageUrl?.let { imageUrl ->
+        ImageViewerDialog(
+            imageUrl = imageUrl,
+            onDismiss = { viewModel.fullScreenImageUrl.value = null }
+        )
+    }
+
+    // Material 3 Expressive Gallery Detail Memory Card Dialog
+    selectedGalleryEntry?.let { entry ->
+        GalleryDetailCardDialog(
+            entry = entry,
+            customMoods = customMoods,
+            onDismiss = { viewModel.selectedGalleryEntry.value = null },
+            onToggleFavorite = onToggleFavorite,
+            onEdit = onEditEntry
+        )
+    }
+
+    // Delete Confirmation Dialog
+    entryToDelete?.let { entry ->
+        DeleteConfirmDialog(
+            onConfirm = { viewModel.deleteEntry(entry) },
+            onDismiss = { viewModel.entryToDelete.value = null }
+        )
+    }
+
+    // Rate App Bottom Sheet (Conditioned Randomness)
+    if (isRatePromptOpen) {
+        RateAppBottomSheet(
+            onRateClick = {
+                viewModel.isRatePromptOpen.value = false
+                RateAppManager.markAsRated(context)
+                RateAppManager.openPlayStore(context)
+            },
+            onRemindLater = {
+                viewModel.isRatePromptOpen.value = false
+            },
+            onDontAskAgain = {
+                viewModel.isRatePromptOpen.value = false
+                RateAppManager.markDontAskAgain(context)
+            },
+            onDismiss = {
+                viewModel.isRatePromptOpen.value = false
+            }
+        )
+    }
+}
+
+/**
+ * Isolated bottom navigation bar reading [PagerState.targetPage] via [derivedStateOf]
+ * so swiping between tabs never recomposes [MainScreen] or [HorizontalPager].
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+private fun CorkboardBottomBar(
+    pagerState: PagerState,
+    hazeState: HazeState,
+    isShort: Boolean,
+    onSelectTab: (Int) -> Unit
+) {
+    val currentNavTab by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val navIconSize = if (isShort) 20.dp else 24.dp
+    val showNavLabels = !isShort
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    NavigationBar(
+        modifier = Modifier
+            .hazeEffect(state = hazeState, style = HazeMaterials.regular())
+            .then(if (isShort) Modifier.height(52.dp) else Modifier),
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp
+    ) {
+        MainTab.entries.forEach { tab ->
+            NavigationBarItem(
+                selected = currentNavTab == tab.index,
+                onClick = { onSelectTab(tab.index) },
+                alwaysShowLabel = showNavLabels,
+                icon = {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        modifier = Modifier.size(navIconSize)
+                    )
+                },
+                label = if (showNavLabels) {
+                    { Text(tab.label, fontSize = 10.sp) }
+                } else null,
+                colors = itemColors
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+private fun CorkboardNavigationRail(
+    pagerState: PagerState,
+    hazeState: HazeState,
+    onOpenCompose: () -> Unit,
+    onSelectTab: (Int) -> Unit
+) {
+    val currentNavTab by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val itemColors = NavigationRailItemDefaults.colors(
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    NavigationRail(
+        modifier = Modifier
+            .fillMaxHeight()
+            .hazeEffect(state = hazeState, style = HazeMaterials.regular()),
+        containerColor = Color.Transparent,
+        header = {
+            Spacer(modifier = Modifier.height(16.dp))
+            FloatingActionButton(
+                onClick = onOpenCompose,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(18.dp),
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                modifier = Modifier.size(54.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Add Entry",
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    ) {
+        MainTab.entries.forEach { tab ->
+            NavigationRailItem(
+                selected = currentNavTab == tab.index,
+                onClick = { onSelectTab(tab.index) },
+                icon = {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label
+                    )
+                },
+                label = { Text(tab.label, fontSize = 11.sp) },
+                colors = itemColors
+            )
+        }
+    }
+}

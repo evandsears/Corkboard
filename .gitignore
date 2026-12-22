@@ -1,0 +1,33 @@
+# OS / macOS metadata
+.DS_Store
+._*
+Thumbs.db
+
+# Sensitive signing keys & secrets
+*.jks
+*.keystore
+*.p12
+.env
+.env.local
+.env.*.local
+
+# Large archives / design source files
+*.zip
+*.ai
+
+# Android / Gradle
+.gradle/
+**/build/
+corkboard-android/app/release/
+*.apk
+*.aab
+local.properties
+*.iml
+.idea/
+
+# Node / Web / Firebase
+node_modules/
+dist/
+coverage/
+.firebase/
+*.log
