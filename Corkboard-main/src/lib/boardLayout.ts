@@ -17,6 +17,20 @@ export interface BoardCellSlot {
   tapeRot: number;
 }
 
+export type BoardDecorationKind = 'emoji' | 'squiggle' | 'pushpin';
+
+export interface BoardDecorationSlot {
+  key: string;
+  kind: BoardDecorationKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: number;
+  variantIndex: number;
+  colorIndex: number;
+}
+
 export interface StickyNotePalette {
   bg: string;
   text: string;
@@ -42,6 +56,69 @@ function rand01(x: number, y: number, seed: number, salt: number): number {
   return (hash2D(x + salt * 17, y - salt * 31, seed + salt * 101) & 0xffffff) / 0x1000000;
 }
 
+interface EntryDistribution {
+  n: number;
+  seed: number;
+  strideY: number;
+  perm: Int32Array;
+}
+
+let cachedDist: EntryDistribution | null = null;
+
+/**
+ * Computes a deterministic Fisher-Yates permutation of [0..n-1] and an optimal
+ * 2D lattice stride `strideY` near sqrt(n) that maximizes the minimum Euclidean
+ * distance between any two cells showing the same entry (horizontally, vertically,
+ * and diagonally) across the infinite board.
+ */
+function getEntryDistribution(n: number, seed: number): EntryDistribution {
+  if (cachedDist && cachedDist.n === n && cachedDist.seed === seed) {
+    return cachedDist;
+  }
+
+  // Deterministic Fisher-Yates shuffle seeded by shuffleSeed
+  const perm = new Int32Array(n);
+  for (let i = 0; i < n; i++) perm[i] = i;
+  for (let i = n - 1; i > 0; i--) {
+    const j = hash2D(i, n, seed + 911) % (i + 1);
+    const tmp = perm[i];
+    perm[i] = perm[j];
+    perm[j] = tmp;
+  }
+
+  // Pick strideY near sqrt(n) that maximizes minimum 2D repeat distance
+  let bestStride = 1;
+  if (n > 2) {
+    const root = Math.sqrt(n);
+    const minS = Math.max(2, Math.floor(root) - 1);
+    const maxS = Math.min(n - 1, Math.ceil(root) + 2);
+    const searchR = Math.min(Math.ceil(root) + 2, 12);
+    let bestMinDistSq = -1;
+
+    for (let s = minS; s <= maxS; s++) {
+      let minDistSq = Infinity;
+      for (let dy = 0; dy <= searchR; dy++) {
+        for (let dx = -searchR; dx <= searchR; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          if ((((dx + s * dy) % n) + n) % n === 0) {
+            // Account for slight brick-row stagger on odd dy
+            const adjDx = dy % 2 === 1 ? dx + 0.48 : dx;
+            const d2 = adjDx * adjDx + dy * dy;
+            if (d2 < minDistSq) minDistSq = d2;
+          }
+        }
+      }
+      if (minDistSq > bestMinDistSq) {
+        bestMinDistSq = minDistSq;
+        bestStride = s;
+      }
+    }
+  }
+
+  cachedDist = { n, seed, strideY: bestStride, perm };
+  return cachedDist;
+}
+
 function estimateNoteHeight(entry: Entry): number {
   const len = entry.content?.trim().length ?? 0;
   if (entry.image) return 244;
@@ -60,10 +137,9 @@ export function getBoardCellSlot(
   shuffleSeed: number
 ): BoardCellSlot {
   const n = entries.length;
-  const baseIdx = (((gx * 7 + gy * 13) % n) + n) % n;
-  const jitterSpan = Math.max(1, Math.min(5, n));
-  const jitterIdx = hash2D(gx, gy, shuffleSeed) % jitterSpan;
-  const entryIdx = (((baseIdx + jitterIdx * 3 + shuffleSeed) % n) + n) % n;
+  const dist = getEntryDistribution(n, shuffleSeed);
+  const latticeIdx = (((gx + gy * dist.strideY) % n) + n) % n;
+  const entryIdx = dist.perm[latticeIdx];
   const entry = entries[entryIdx];
 
   const h = estimateNoteHeight(entry);
@@ -123,6 +199,132 @@ export function getVisibleBoardSlots(
     }
   }
   return slots;
+}
+
+/**
+ * Generates sparse, organically scattered corkboard decorations (Android emoji stickers,
+ * app-palette squiggles, and 2.5D pushpins) tucked into empty breathing room between notes.
+ * Collision-checked against all visible notes so they never crowd or overlap cards.
+ */
+export function getVisibleBoardDecorations(
+  slots: BoardCellSlot[],
+  shuffleSeed: number
+): BoardDecorationSlot[] {
+  if (slots.length === 0) return [];
+
+  const CLEARANCE = 14;
+  const decorations: BoardDecorationSlot[] = [];
+
+  for (const slot of slots) {
+    const { gx, gy } = slot;
+
+    // Keep the board airy: only ~44% of cells spawn a decoration
+    const spawnRoll = rand01(gx, gy, shuffleSeed, 11);
+    if (spawnRoll > 0.44) continue;
+
+    // Balanced mix: ~46% Android emojis, ~36% squiggles, ~18% pushpins
+    const kindRoll = rand01(gx, gy, shuffleSeed, 12);
+    let kind: BoardDecorationKind;
+    let w: number;
+    let h: number;
+
+    if (kindRoll < 0.46) {
+      kind = 'emoji';
+      // 3 distinct size tiers for organic visual contrast (24px–46px)
+      const tierRoll = rand01(gx, gy, shuffleSeed, 13);
+      const jitter = rand01(gx, gy, shuffleSeed, 23);
+      let size: number;
+      if (tierRoll < 0.35) {
+        size = Math.round(24 + jitter * 4); // small: 24–28px
+      } else if (tierRoll < 0.75) {
+        size = Math.round(32 + jitter * 5); // medium: 32–37px
+      } else {
+        size = Math.round(41 + jitter * 5); // large: 41–46px
+      }
+      w = size;
+      h = size;
+    } else if (kindRoll < 0.82) {
+      kind = 'squiggle';
+      w = Math.round(36 + rand01(gx, gy, shuffleSeed, 13) * 10); // 36–46px
+      h = Math.round(w * 0.65);
+    } else {
+      kind = 'pushpin';
+      const size = Math.round(18 + rand01(gx, gy, shuffleSeed, 13) * 4); // 18–22px
+      w = size;
+      h = size;
+    }
+
+    const rowStagger = Math.abs(gy) % 2 === 1 ? CELL_W * 0.48 : 0;
+    const cellLeft = gx * CELL_W + rowStagger;
+    const cellTop = gy * CELL_H;
+
+    // Pick one of two natural open pockets in the cell (right gutter or bottom gutter)
+    const preferRight = rand01(gx, gy, shuffleSeed, 14) < 0.45;
+    const candidates: Array<{ cx: number; cy: number }> = [];
+
+    const rightSpace = cellLeft + CELL_W - (slot.x + slot.w);
+    const bottomSpace = cellTop + CELL_H - (slot.y + slot.h);
+
+    const rightPocket = {
+      cx: slot.x + slot.w + Math.max(22, rightSpace * 0.55) + (rand01(gx, gy, shuffleSeed, 15) - 0.5) * 16,
+      cy: slot.y + slot.h * (0.25 + rand01(gx, gy, shuffleSeed, 16) * 0.55),
+    };
+    const bottomPocket = {
+      cx: slot.x + slot.w * (0.18 + rand01(gx, gy, shuffleSeed, 17) * 0.68),
+      cy: slot.y + slot.h + Math.max(24, bottomSpace * 0.5) + (rand01(gx, gy, shuffleSeed, 18) - 0.5) * 14,
+    };
+
+    if (preferRight) {
+      candidates.push(rightPocket, bottomPocket);
+    } else {
+      candidates.push(bottomPocket, rightPocket);
+    }
+
+    let placed: { x: number; y: number } | null = null;
+    for (const c of candidates) {
+      const x = Math.round(c.cx - w / 2);
+      const y = Math.round(c.cy - h / 2);
+
+      // Ensure comfortable clearance from every visible note card
+      let overlaps = false;
+      for (const other of slots) {
+        if (
+          x < other.x + other.w + CLEARANCE &&
+          x + w > other.x - CLEARANCE &&
+          y < other.y + other.h + CLEARANCE &&
+          y + h > other.y - CLEARANCE
+        ) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) {
+        placed = { x, y };
+        break;
+      }
+    }
+
+    if (!placed) continue;
+
+    const rot =
+      kind === 'pushpin'
+        ? (rand01(gx, gy, shuffleSeed, 19) - 0.5) * 24
+        : (rand01(gx, gy, shuffleSeed, 19) - 0.5) * 32;
+
+    decorations.push({
+      key: `dec-${gx},${gy}`,
+      kind,
+      x: placed.x,
+      y: placed.y,
+      w,
+      h,
+      rot,
+      variantIndex: hash2D(gx, gy, shuffleSeed + 313) % 100,
+      colorIndex: hash2D(gx, gy, shuffleSeed + 719) % 100,
+    });
+  }
+
+  return decorations;
 }
 
 /**

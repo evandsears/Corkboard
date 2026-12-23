@@ -3,8 +3,9 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { Shuffle } from 'lucide-react';
 import { db, auth } from '../firebase';
 import { CustomMood, Entry } from '../types';
-import { getVisibleBoardSlots } from '../lib/boardLayout';
+import { getVisibleBoardDecorations, getVisibleBoardSlots } from '../lib/boardLayout';
 import { ShuffleAnimPhase, StickyNote } from './StickyNote';
+import { BoardDecoration } from './BoardDecoration';
 import { GalleryDetailCardDialog } from './GalleryDetailCardDialog';
 
 interface BoardViewProps {
@@ -342,6 +343,11 @@ export function BoardView({
     [entries, camera.x, camera.y, camera.scale, viewportSize.width, viewportSize.height, shuffleSeed]
   );
 
+  const visibleDecorations = useMemo(
+    () => getVisibleBoardDecorations(visibleSlots, shuffleSeed),
+    [visibleSlots, shuffleSeed]
+  );
+
   const selectedEntry = useMemo(
     () => (selectedEntryId ? entries.find((e) => e.id === selectedEntryId) ?? null : null),
     [selectedEntryId, entries]
@@ -398,6 +404,76 @@ export function BoardView({
 
   return (
     <div className="relative w-full h-full overflow-hidden">
+      {/* Shared SVG Filters for 2.5D Die-Cut Vinyl Sticker Effect */}
+      <svg
+        width="0"
+        height="0"
+        aria-hidden="true"
+        style={{ position: 'absolute', pointerEvents: 'none' }}
+      >
+        <defs>
+          <filter id="board-sticker-light" x="-35%" y="-35%" width="170%" height="170%">
+            <feMorphology in="SourceAlpha" operator="dilate" radius="2.4" result="dilated" />
+            <feGaussianBlur in="dilated" stdDeviation="0.8" result="blurred" />
+            <feComponentTransfer in="blurred" result="crispBorder">
+              <feFuncA type="linear" slope="10" intercept="-3.5" />
+            </feComponentTransfer>
+            <feFlood floodColor="#FFFDFB" result="stickerFill" />
+            <feComposite in="stickerFill" in2="crispBorder" operator="in" result="whiteBase" />
+            <feDropShadow
+              dx="0"
+              dy="1"
+              stdDeviation="0.35"
+              floodColor="#44260E"
+              floodOpacity="0.22"
+              result="bevel"
+            />
+            <feDropShadow
+              dx="0"
+              dy="3"
+              stdDeviation="2.4"
+              floodColor="#44260E"
+              floodOpacity="0.18"
+              result="shadowed"
+            />
+            <feMerge>
+              <feMergeNode in="shadowed" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          <filter id="board-sticker-dark" x="-35%" y="-35%" width="170%" height="170%">
+            <feMorphology in="SourceAlpha" operator="dilate" radius="2.4" result="dilated" />
+            <feGaussianBlur in="dilated" stdDeviation="0.8" result="blurred" />
+            <feComponentTransfer in="blurred" result="crispBorder">
+              <feFuncA type="linear" slope="10" intercept="-3.5" />
+            </feComponentTransfer>
+            <feFlood floodColor="#F5ECE6" result="stickerFill" />
+            <feComposite in="stickerFill" in2="crispBorder" operator="in" result="whiteBase" />
+            <feDropShadow
+              dx="0"
+              dy="1"
+              stdDeviation="0.35"
+              floodColor="#000000"
+              floodOpacity="0.45"
+              result="bevel"
+            />
+            <feDropShadow
+              dx="0"
+              dy="3.5"
+              stdDeviation="2.8"
+              floodColor="#000000"
+              floodOpacity="0.42"
+              result="shadowed"
+            />
+            <feMerge>
+              <feMergeNode in="shadowed" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+      </svg>
+
       {/* Infinite Full-Bleed Corkboard Canvas */}
       <div
         ref={viewportRef}
@@ -420,6 +496,15 @@ export function BoardView({
             willChange: 'transform',
           }}
         >
+          {visibleDecorations.map((dec) => (
+            <BoardDecoration
+              key={dec.key}
+              slot={dec}
+              isDark={isDark}
+              shufflePhase={shufflePhase}
+              prefersReducedMotion={prefersReducedMotion}
+            />
+          ))}
           {visibleSlots.map((slot, index) => (
             <StickyNote
               key={slot.key}

@@ -67,7 +67,23 @@ export const StickyNote = React.memo(function StickyNote({
     }
   }
 
-  const showHeaderRow = Boolean(moodInfo || isFav);
+  const lineCount = contentText ? contentText.split('\n').length : 0;
+  const textSizeClass = (() => {
+    const len = contentText.length;
+    if (entry.image) {
+      if (len <= 32 && lineCount <= 1) {
+        return 'text-[14px] leading-snug font-medium';
+      }
+      return 'text-[12.5px] leading-snug font-normal';
+    }
+    if (len <= 32 && lineCount <= 2) {
+      return 'text-[19px] leading-[1.22] font-medium tracking-[-0.01em]';
+    }
+    if (len <= 70 && lineCount <= 3) {
+      return 'text-[15.5px] leading-[1.3] font-normal tracking-[-0.005em]';
+    }
+    return 'text-[12.5px] leading-snug font-normal';
+  })();
 
   return (
     <article
@@ -107,27 +123,16 @@ export const StickyNote = React.memo(function StickyNote({
         }}
       />
 
-      {/* Optional Header Row: Mood Pill (only if logged) + Favorite Heart */}
-      {showHeaderRow && (
-        <div className="flex items-center justify-between gap-1.5 pt-0.5">
-          {moodInfo ? (
-            <span
-              style={{ background: palette.pillBg }}
-              className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full max-w-[148px] truncate"
-            >
-              <span className="shrink-0">{moodInfo.emoji}</span>
-              <span className="truncate">{moodInfo.label}</span>
-            </span>
-          ) : (
-            <span />
-          )}
-          {isFav && (
-            <Heart
-              size={13}
-              className="shrink-0 text-[#EF4444] fill-[#EF4444]"
-              aria-label="Favorited"
-            />
-          )}
+      {/* Optional Mood Pill (only if logged) */}
+      {moodInfo && (
+        <div className="flex items-center pt-0.5">
+          <span
+            style={{ background: palette.pillBg }}
+            className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full max-w-full truncate"
+          >
+            <span className="shrink-0">{moodInfo.emoji}</span>
+            <span className="truncate">{moodInfo.label}</span>
+          </span>
         </div>
       )}
 
@@ -147,17 +152,26 @@ export const StickyNote = React.memo(function StickyNote({
       {/* Note Text */}
       {contentText.length > 0 && (
         <p
-          className={`text-[12.5px] leading-snug font-normal line-clamp-4 break-words whitespace-pre-wrap ${
-            showHeaderRow ? '' : 'pt-1'
+          className={`${textSizeClass} line-clamp-4 break-words whitespace-pre-wrap ${
+            moodInfo || entry.image ? '' : 'pt-1'
           }`}
         >
           {contentText}
         </p>
       )}
 
-      {/* Relative Timestamp */}
-      <div className="text-[11px] opacity-60 font-medium">
-        {formatRelativeTime(entry.createdAt)}
+      {/* Footer Row: Relative Timestamp + Optional Favorite Heart */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] opacity-60 font-medium">
+          {formatRelativeTime(entry.createdAt)}
+        </span>
+        {isFav && (
+          <Heart
+            size={13}
+            className="shrink-0 text-[#EF4444] fill-[#EF4444]"
+            aria-label="Favorited"
+          />
+        )}
       </div>
     </article>
   );
