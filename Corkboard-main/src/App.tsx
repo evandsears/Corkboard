@@ -14,7 +14,7 @@ import {
 import { Feed } from './components/Feed';
 import { CalendarView } from './components/CalendarView';
 import { GalleryView } from './components/GalleryView';
-import { RandomView } from './components/RandomView';
+import { BoardView } from './components/BoardView';
 import { AdBanner } from './components/AdBanner';
 import { Compose } from './components/Compose';
 import { SettingsModal } from './components/SettingsModal';
@@ -24,7 +24,7 @@ import {
   LayoutList,
   PieChart as PieChartIcon,
   Image as ImageIcon,
-  Shuffle,
+  Pin,
   Settings,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -32,7 +32,7 @@ import { CustomMood, Entry, ThemeMode } from './types';
 import { matchesCustomMood, parseCustomMoodsFromDoc, toMoodSlug } from './lib/moods';
 import { cn } from './lib/utils';
 
-type TabView = 'feed' | 'gallery' | 'random' | 'calendar';
+type TabView = 'feed' | 'gallery' | 'board' | 'calendar';
 
 const fadeThroughVariants = {
   initial: {
@@ -60,7 +60,7 @@ const fadeThroughVariants = {
 const NAV_ITEMS: { id: TabView; label: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
   { id: 'feed', label: 'Home', icon: LayoutList },
   { id: 'gallery', label: 'Gallery', icon: ImageIcon },
-  { id: 'random', label: 'Random', icon: Shuffle },
+  { id: 'board', label: 'Board', icon: Pin },
   { id: 'calendar', label: 'Stats', icon: PieChartIcon },
 ];
 
@@ -104,14 +104,16 @@ export default function App() {
 
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
-  const TABS: TabView[] = ['feed', 'gallery', 'random', 'calendar'];
+  const TABS: TabView[] = ['feed', 'gallery', 'board', 'calendar'];
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (view === 'board') return;
     touchStartX.current = e.touches[0].clientX;
     touchStartY.current = e.touches[0].clientY;
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+    if (view === 'board') return;
     if (touchStartX.current === null || touchStartY.current === null) return;
     const diffX = touchStartX.current - e.changedTouches[0].clientX;
     const diffY = touchStartY.current - e.changedTouches[0].clientY;
@@ -423,7 +425,12 @@ export default function App() {
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div
+        className={cn(
+          'flex-1 min-w-0 flex flex-col',
+          view === 'board' ? 'h-screen overflow-hidden' : 'min-h-screen'
+        )}
+      >
         {/* Sticky Frosted Glass AppHeader (matching Android AppHeader.kt) */}
         <header className="sticky top-0 z-30 bg-md-sys-color-background/80 backdrop-blur-md border-b border-md-sys-color-surface-variant/40">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 h-[60px] flex items-center justify-between">
@@ -455,9 +462,14 @@ export default function App() {
         <main
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-8"
+          className={cn(
+            'flex-1 w-full',
+            view === 'board'
+              ? 'relative overflow-hidden'
+              : 'max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-8'
+          )}
         >
-          <AdBanner />
+          {view !== 'board' && <AdBanner />}
 
           <AnimatePresence mode="wait">
             <motion.div
@@ -466,7 +478,7 @@ export default function App() {
               initial="initial"
               animate="animate"
               exit="exit"
-              className="focus:outline-none"
+              className={cn('focus:outline-none', view === 'board' && 'w-full h-full')}
             >
               {view === 'feed' && (
                 <Feed
@@ -500,8 +512,8 @@ export default function App() {
                   }}
                 />
               )}
-              {view === 'random' && (
-                <RandomView
+              {view === 'board' && (
+                <BoardView
                   entries={allEntries}
                   customMoods={customMoods}
                   loading={loadingAllEntries}
