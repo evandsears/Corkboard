@@ -413,7 +413,7 @@ export function BoardView({
       >
         <defs>
           <filter id="board-sticker-light" x="-35%" y="-35%" width="170%" height="170%">
-            <feMorphology in="SourceAlpha" operator="dilate" radius="2.4" result="dilated" />
+            <feMorphology in="SourceAlpha" operator="dilate" radius="2.8" result="dilated" />
             <feGaussianBlur in="dilated" stdDeviation="0.8" result="blurred" />
             <feComponentTransfer in="blurred" result="crispBorder">
               <feFuncA type="linear" slope="10" intercept="-3.5" />
@@ -443,7 +443,7 @@ export function BoardView({
           </filter>
 
           <filter id="board-sticker-dark" x="-35%" y="-35%" width="170%" height="170%">
-            <feMorphology in="SourceAlpha" operator="dilate" radius="2.4" result="dilated" />
+            <feMorphology in="SourceAlpha" operator="dilate" radius="2.8" result="dilated" />
             <feGaussianBlur in="dilated" stdDeviation="0.8" result="blurred" />
             <feComponentTransfer in="blurred" result="crispBorder">
               <feFuncA type="linear" slope="10" intercept="-3.5" />

@@ -1,7 +1,7 @@
 import { Entry, MoodInfo } from '../types';
 
-export const CELL_W = 296;
-export const CELL_H = 292;
+export const CELL_W = 270;
+export const CELL_H = 268;
 export const NOTE_W = 204;
 
 export interface BoardCellSlot {
@@ -144,11 +144,11 @@ export function getBoardCellSlot(
 
   const h = estimateNoteHeight(entry);
   const rowStagger = Math.abs(gy) % 2 === 1 ? CELL_W * 0.48 : 0;
-  const maxJitterX = CELL_W - NOTE_W - 34;
-  const maxJitterY = Math.max(24, CELL_H - h - 34);
+  const maxJitterX = Math.max(16, CELL_W - NOTE_W - 28);
+  const maxJitterY = Math.max(12, CELL_H - h - 24);
 
-  const x = Math.round(gx * CELL_W + rowStagger + 17 + rand01(gx, gy, shuffleSeed, 1) * maxJitterX);
-  const y = Math.round(gy * CELL_H + 17 + rand01(gx, gy, shuffleSeed, 2) * maxJitterY);
+  const x = Math.round(gx * CELL_W + rowStagger + 14 + rand01(gx, gy, shuffleSeed, 1) * maxJitterX);
+  const y = Math.round(gy * CELL_H + 12 + rand01(gx, gy, shuffleSeed, 2) * maxJitterY);
   const rot = (rand01(gx, gy, shuffleSeed, 3) - 0.5) * 5.6;
   const tapeRot = (rand01(gx, gy, shuffleSeed, 4) - 0.5) * 7.5;
 
@@ -212,15 +212,15 @@ export function getVisibleBoardDecorations(
 ): BoardDecorationSlot[] {
   if (slots.length === 0) return [];
 
-  const CLEARANCE = 14;
+  const CLEARANCE = 8;
   const decorations: BoardDecorationSlot[] = [];
 
   for (const slot of slots) {
     const { gx, gy } = slot;
 
-    // Keep the board airy: only ~44% of cells spawn a decoration
+    // Keep the board airy: only ~46% of cells spawn a decoration
     const spawnRoll = rand01(gx, gy, shuffleSeed, 11);
-    if (spawnRoll > 0.44) continue;
+    if (spawnRoll > 0.46) continue;
 
     // Balanced mix: ~46% Android emojis, ~36% squiggles, ~18% pushpins
     const kindRoll = rand01(gx, gy, shuffleSeed, 12);
@@ -230,26 +230,26 @@ export function getVisibleBoardDecorations(
 
     if (kindRoll < 0.46) {
       kind = 'emoji';
-      // 3 distinct size tiers for organic visual contrast (24px–46px)
+      // 3 distinct size tiers for expressive visual contrast (34px–64px)
       const tierRoll = rand01(gx, gy, shuffleSeed, 13);
       const jitter = rand01(gx, gy, shuffleSeed, 23);
       let size: number;
       if (tierRoll < 0.35) {
-        size = Math.round(24 + jitter * 4); // small: 24–28px
+        size = Math.round(34 + jitter * 6); // small: 34–40px
       } else if (tierRoll < 0.75) {
-        size = Math.round(32 + jitter * 5); // medium: 32–37px
+        size = Math.round(44 + jitter * 8); // medium: 44–52px
       } else {
-        size = Math.round(41 + jitter * 5); // large: 41–46px
+        size = Math.round(56 + jitter * 8); // large: 56–64px
       }
       w = size;
       h = size;
     } else if (kindRoll < 0.82) {
       kind = 'squiggle';
-      w = Math.round(36 + rand01(gx, gy, shuffleSeed, 13) * 10); // 36–46px
+      w = Math.round(48 + rand01(gx, gy, shuffleSeed, 13) * 14); // 48–62px
       h = Math.round(w * 0.65);
     } else {
       kind = 'pushpin';
-      const size = Math.round(18 + rand01(gx, gy, shuffleSeed, 13) * 4); // 18–22px
+      const size = Math.round(24 + rand01(gx, gy, shuffleSeed, 13) * 6); // 24–30px
       w = size;
       h = size;
     }
@@ -258,7 +258,7 @@ export function getVisibleBoardDecorations(
     const cellLeft = gx * CELL_W + rowStagger;
     const cellTop = gy * CELL_H;
 
-    // Pick one of two natural open pockets in the cell (right gutter or bottom gutter)
+    // Pick from natural open pockets in the cell (right gutter, bottom gutter, or diagonal corner)
     const preferRight = rand01(gx, gy, shuffleSeed, 14) < 0.45;
     const candidates: Array<{ cx: number; cy: number }> = [];
 
@@ -266,18 +266,22 @@ export function getVisibleBoardDecorations(
     const bottomSpace = cellTop + CELL_H - (slot.y + slot.h);
 
     const rightPocket = {
-      cx: slot.x + slot.w + Math.max(22, rightSpace * 0.55) + (rand01(gx, gy, shuffleSeed, 15) - 0.5) * 16,
+      cx: slot.x + slot.w + Math.max(24, rightSpace * 0.6) + (rand01(gx, gy, shuffleSeed, 15) - 0.5) * 12,
       cy: slot.y + slot.h * (0.25 + rand01(gx, gy, shuffleSeed, 16) * 0.55),
     };
     const bottomPocket = {
       cx: slot.x + slot.w * (0.18 + rand01(gx, gy, shuffleSeed, 17) * 0.68),
-      cy: slot.y + slot.h + Math.max(24, bottomSpace * 0.5) + (rand01(gx, gy, shuffleSeed, 18) - 0.5) * 14,
+      cy: slot.y + slot.h + Math.max(26, bottomSpace * 0.55) + (rand01(gx, gy, shuffleSeed, 18) - 0.5) * 12,
+    };
+    const cornerPocket = {
+      cx: slot.x + slot.w + Math.max(20, rightSpace * 0.5) + (rand01(gx, gy, shuffleSeed, 24) - 0.5) * 10,
+      cy: slot.y + slot.h + Math.max(20, bottomSpace * 0.45) + (rand01(gx, gy, shuffleSeed, 25) - 0.5) * 10,
     };
 
     if (preferRight) {
-      candidates.push(rightPocket, bottomPocket);
+      candidates.push(rightPocket, bottomPocket, cornerPocket);
     } else {
-      candidates.push(bottomPocket, rightPocket);
+      candidates.push(bottomPocket, rightPocket, cornerPocket);
     }
 
     let placed: { x: number; y: number } | null = null;

@@ -114,7 +114,6 @@ function SquiggleArt({
             strokeWidth="5.2"
             strokeLinecap="round"
           />
-          <circle cx="53" cy="26" r="2.8" fill={color} />
         </svg>
       );
     default:
