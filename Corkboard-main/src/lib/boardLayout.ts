@@ -1,8 +1,13 @@
 import { Entry, MoodInfo } from '../types';
 
-export const CELL_W = 270;
-export const CELL_H = 268;
+export const CELL_W = 272;
+export const CELL_H = 282;
 export const NOTE_W = 204;
+
+// Minimum visual breathing room between adjacent cards (accounts for washi tape overhang & ±2.8° tilt)
+const CELL_INSET_X = 17; // >= 34px card-to-card horizontally
+const CELL_INSET_TOP = 18; // 10px washi tape + 8px top margin
+const CELL_INSET_BOTTOM = 16; // >= 24px to next card's washi tape (>= 34px card-to-card)
 
 export interface BoardCellSlot {
   key: string;
@@ -121,14 +126,23 @@ function getEntryDistribution(n: number, seed: number): EntryDistribution {
 
 function estimateNoteHeight(entry: Entry): number {
   const len = entry.content?.trim().length ?? 0;
-  if (entry.image) return 244;
-  if (len > 90) return 174;
-  return 150;
+  const moodH = entry.mood ? 28 : 0;
+
+  if (entry.image) {
+    // 28px padding + 106px photo + 16px footer + gaps + 10px safety
+    const textH = len === 0 ? 0 : len > 48 ? 54 : 36;
+    return 166 + moodH + textH; // max 248px (photo + mood + 3 lines)
+  }
+
+  // 28px padding + 16px footer + gaps + 8px safety
+  const textH = len === 0 ? 0 : len > 70 ? 72 : len > 32 ? 62 : 48;
+  return 62 + moodH + textH; // max 162px (text + mood + 4 lines)
 }
 
 /**
  * Deterministically generates a single brick-staggered organic macro-cell slot.
- * Guaranteed non-overlapping across cell boundaries with natural organic jitter and tilt.
+ * Strictly enforces minimum horizontal & vertical card spacing across cell boundaries
+ * (accounting for actual note height, washi tape overhang, and organic tilt).
  */
 export function getBoardCellSlot(
   gx: number,
@@ -144,11 +158,20 @@ export function getBoardCellSlot(
 
   const h = estimateNoteHeight(entry);
   const rowStagger = Math.abs(gy) % 2 === 1 ? CELL_W * 0.48 : 0;
-  const maxJitterX = Math.max(16, CELL_W - NOTE_W - 28);
-  const maxJitterY = Math.max(12, CELL_H - h - 24);
 
-  const x = Math.round(gx * CELL_W + rowStagger + 14 + rand01(gx, gy, shuffleSeed, 1) * maxJitterX);
-  const y = Math.round(gy * CELL_H + 12 + rand01(gx, gy, shuffleSeed, 2) * maxJitterY);
+  // Strict safe insets guarantee >= 34px card-to-card horizontally and >= 24px vertically (including washi tape)
+  const maxJitterX = Math.max(0, CELL_W - NOTE_W - CELL_INSET_X * 2);
+  const rawJitterY = Math.max(0, CELL_H - h - CELL_INSET_TOP - CELL_INSET_BOTTOM);
+  // Center excessive vertical slack on short notes so rhythm stays cohesive without huge empty gaps
+  const cappedJitterY = Math.min(64, rawJitterY);
+  const centerPadY = Math.floor((rawJitterY - cappedJitterY) / 2);
+
+  const x = Math.round(
+    gx * CELL_W + rowStagger + CELL_INSET_X + rand01(gx, gy, shuffleSeed, 1) * maxJitterX
+  );
+  const y = Math.round(
+    gy * CELL_H + CELL_INSET_TOP + centerPadY + rand01(gx, gy, shuffleSeed, 2) * cappedJitterY
+  );
   const rot = (rand01(gx, gy, shuffleSeed, 3) - 0.5) * 5.6;
   const tapeRot = (rand01(gx, gy, shuffleSeed, 4) - 0.5) * 7.5;
 

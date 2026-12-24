@@ -144,7 +144,7 @@ export const StickyNote = React.memo(function StickyNote({
             alt="Memory"
             loading="lazy"
             draggable={false}
-            className="w-full h-[112px] object-cover block pointer-events-none"
+            className="w-full h-[104px] object-cover block pointer-events-none"
           />
         </div>
       )}
@@ -152,7 +152,9 @@ export const StickyNote = React.memo(function StickyNote({
       {/* Note Text */}
       {contentText.length > 0 && (
         <p
-          className={`${textSizeClass} line-clamp-4 break-words whitespace-pre-wrap ${
+          className={`${textSizeClass} ${
+            entry.image ? 'line-clamp-3' : 'line-clamp-4'
+          } break-words whitespace-pre-wrap ${
             moodInfo || entry.image ? '' : 'pt-1'
           }`}
         >
