@@ -1,0 +1,88 @@
+# Corkboard Test Build Progress (`experiment/sandbox`)
+
+**Branch:** `experiment/sandbox` (branched from baseline Corkboard `v2.2.2`, commit `c3303d2`)  
+**Goal:** Replace the `Random` tab with an infinite, tactile Material 3 Expressive **Corkboard** view across both Web (`Corkboard-main/`) and Android (`corkboard-android/`).
+
+---
+
+## 1. Completed So Far
+
+### A. Side-by-Side Android Debug Build Setup
+Configured so the experimental build can be installed alongside the production Play Store app on the same device:
+- **`7d90d8c`**: Added `.debug` applicationId suffix in `corkboard-android/app/build.gradle.kts` and separate debug app label in `corkboard-android/app/src/debug/res/values/strings.xml`.
+- **`99a3270`**: Registered `com.evandsears.corkboard.debug` in `corkboard-android/app/google-services.json` and root `google-services.json` for Firebase Auth / Firestore access.
+
+### B. Web Corkboard Feature (`Corkboard-main/`) — Complete & Polished
+Committed across `6522366`, `1f2fae8`, `5d47008`, and `893614f`:
+
+#### 1. Navigation & Shell (`src/App.tsx`)
+- Replaced the 3rd tab (`Random` / `Shuffle` icon) with **`Board`** (`Pin` icon) in `NAV_ITEMS` and `TABS`.
+- Made the Board tab full-bleed (`h-screen overflow-hidden`), disabled horizontal tab-swipe gestures while on the Board tab, and hid `AdBanner` on the Board view.
+
+#### 2. Infinite Layout Engine (`src/lib/boardLayout.ts`)
+- **Virtualized macro-grid**:
+  - `CELL_W = 272`, `CELL_H = 282`, `NOTE_W = 204`
+  - Odd-row brick stagger (`CELL_W * 0.48`), per-cell deterministic organic tilt (`±2.8°`), and washi tape tilt (`±3.75°`).
+- **Strict minimum card spacing**:
+  - Per-cell safe insets (`CELL_INSET_X = 17`, `CELL_INSET_TOP = 18`, `CELL_INSET_BOTTOM = 16`) guarantee at least **34px horizontally** and **24px vertically** (including the `10px` washi tape overhang and card rotation).
+  - Accurate `estimateNoteHeight(entry)` accounts for mood pill, photo attachment, and text length; excessive vertical slack on short text notes is centered (`cappedJitterY = 64`) for a tight, even rhythm without huge gaps.
+- **Anti-repetition 2D lattice (`getEntryDistribution`)**:
+  - Deterministic Fisher-Yates permutation seeded by `shuffleSeed` paired with an optimal `strideY` near `√n` to maximize the minimum 2D Euclidean distance between repeated entries horizontally, vertically, and diagonally.
+- **Viewport culling (`getVisibleBoardSlots`)**:
+  - Only mounts cells intersecting the camera viewport + a `220 / scale` preload buffer.
+- **Sparse decorations (`getVisibleBoardDecorations`)**:
+  - ~46% of cells spawn a decoration:
+    - ~46% **Android Noto Color Emoji stickers** in 3 size tiers (`34–40px`, `44–52px`, `56–64px`)
+    - ~36% **Hand-drawn squiggles** (`48–62px` wide, aspect `0.65`)
+    - ~18% **2.5D pushpins** (`24–30px`)
+  - Placed into right gutter, bottom gutter, or diagonal corner pockets, collision-checked against all visible notes with `CLEARANCE = 8px`.
+- **M3 Expressive sticky note palettes (`getStickyNotePalette`)**:
+  - Light and dark mode palettes derived from built-in/custom mood colors (`bg`, `text`, `border`, translucent `tape`, `pillBg`, `shadow`), plus warm neutral defaults for moodless entries.
+
+#### 3. Interactive Canvas & Shuffle (`src/components/BoardView.tsx`)
+- **Camera**: Default scale `0.94`, zoom range `0.45–1.5`, centered on initial layout.
+- **Gestures**: 1-finger drag pan, 2-finger pinch-to-zoom around focal midpoint (with clean handoff back to 1-finger pan), desktop cursor-centered wheel zoom, and tap detection (`< 6px` drag) opening `GalleryDetailCardDialog` (favorite toggle + edit).
+- **World-locked corkboard grain**: Dual-layer radial-gradient cork texture (`#EFE4D8` light / `#1A130F` dark) that pans 1:1 and scales with zoom.
+- **M3 Expressive Shuffle**: Floating shuffle button (stacked above compose FAB on mobile, bottom-right on desktop) that spins `360°` and runs a 3-phase animation (`gather` to screen center → re-seed `shuffleSeed` → `burst` spring scatter back out; respects `prefers-reduced-motion`).
+- **2.5D Die-Cut Vinyl Sticker SVG Filters**: Shared `#board-sticker-light` and `#board-sticker-dark` filters (`feMorphology` dilate radius `2.8`) giving emojis and squiggles a crisp white die-cut border and layered drop shadow.
+
+#### 4. Sticky Notes & Decorations
+- **`src/components/StickyNote.tsx`**:
+  - `18px` rounded card with jagged-edge translucent washi tape strip at top center (`top: -10px`), optional mood pill, optional photo (`104px` tall, `rounded-xl`), dynamic typography scaling based on text length/line count (`line-clamp-3` on photo notes, `line-clamp-4` on text-only notes), relative timestamp, and favorite heart indicator.
+- **`src/components/BoardDecoration.tsx`**:
+  - 15 curated Android Noto Color Emojis (including Unicode 16.0/17.0 like 🫩, 🫟, 🫪, 🫯, 🪎 via Google's Noto Emoji CDN).
+  - 5 clean hand-drawn SVG squiggle variants (removed the extra dot from variant 3) in the app's light/dark M3 palette.
+  - 2.5D glossy pushpin SVG with radial highlight, metallic needle tip, and cast shadow.
+  - Decorations scale/fade out during shuffle `gather`/`burst-prep` and pop back in on `burst`.
+
+---
+
+## 2. Deployment Note (Web)
+- Pushing to `experiment/sandbox` updates GitHub only; Web Firebase Hosting deploys manually via:
+  ```bash
+  cd Corkboard-main
+  npm run deploy
+  ```
+- Typecheck / lint verification:
+  ```bash
+  cd Corkboard-main
+  npm run lint
+  ```
+
+---
+
+## 3. Next Up: Android Port (`corkboard-android/`)
+
+Ready to build native Jetpack Compose parity in `corkboard-android/app/src/main/java/com/corkboard/app/`:
+
+1. **Layout & Distribution (`ui/board/BoardLayout.kt`)**
+   - Port `hash2D`, `rand01`, `getEntryDistribution`, `estimateNoteHeight`, `getBoardCellSlot`, `getVisibleBoardSlots`, `getVisibleBoardDecorations`, and `getStickyNotePalette` using the exact finalized constants (`272×282dp` cells, `204dp` notes, `17/18/16dp` safe insets, `34–64dp` emojis, `48–62dp` squiggles, `24–30dp` pushpins, `8dp` clearance).
+2. **Board Screen & Gestures (`ui/board/BoardScreen.kt`)**
+   - Full-bleed Compose canvas with world-locked cork dot grain (`Canvas`), smooth 1-finger pan + 2-finger pinch-to-zoom (`detectTransformGestures` / custom `awaitEachGesture`), tap-to-open `GalleryDetailCardDialog`, floating Shuffle FAB with `CorkboardHaptics`, and 3-phase spring gather/burst shuffle animation.
+3. **Sticky Note & Decorations (`ui/board/StickyNoteCard.kt`, `ui/board/BoardDecorationItem.kt`)**
+   - Idiomatic Compose sticky note card with jagged washi tape `Path`, `104dp` Coil image + `maxLines = 3` (`maxLines = 4` for text-only), dynamic text sizing, mood pill, relative timestamp, and favorite heart.
+   - Native Android emoji stickers (with die-cut white vinyl outline + shadow), 5 Compose `Canvas` squiggle paths (matching the cleaned-up Web variants), and 2.5D glossy pushpin `Canvas` drawing.
+4. **Main Shell Integration (`ui/main/MainScreen.kt`)**
+   - Replace the `Random` tab with `Board` (`Icons.Rounded.PushPin` / `Icons.Outlined.PushPin`), disable pager/tab swipe while on `Board`, hide banner ad on `Board`, and integrate `HazeState` cleanly with the frosted top header / bottom nav bar.
+5. **Verification**
+   - Compile with `./gradlew :app:compileDebugKotlin` (or `.\gradlew.bat :app:compileDebugKotlin` on Windows) and verify side-by-side install with the `.debug` build.
