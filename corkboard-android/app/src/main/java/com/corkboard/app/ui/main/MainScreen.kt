@@ -343,21 +343,86 @@ fun MainScreen(
                                 isAdFree = isAdFree,
                                 gridState = galleryGridState
                             )
-                            MainTab.HOME.index -> FeedScreen(
-                                entries = entries,
-                                isLoading = isLoadingEntries,
-                                onEditEntry = onEditEntry,
-                                onToggleFavorite = onToggleFavorite,
-                                onDeleteEntry = onDeleteEntry,
-                                onImageClick = onImageClick,
-                                customMoods = customMoods,
-                                contentPadding = screenPadding,
-                                hasAnimatedEntrance = viewModel.hasAnimatedFeedCards,
-                                onEntranceAnimationFinished = onEntranceAnimationFinished,
-                                isAdFree = isAdFree,
-                                listState = feedGridState,
-                                onOpenStats = onOpenStats
-                            )
+                            MainTab.HOME.index -> {
+                                val statsDrawerPadding = PaddingValues(
+                                    start = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+                                    end = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+                                    top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 46.dp,
+                                    bottom = if (isTablet) innerPadding.calculateBottomPadding() + 24.dp else innerPadding.calculateBottomPadding() + (if (isShort) 54.dp else 80.dp)
+                                )
+                                FeedScreen(
+                                    entries = entries,
+                                    isLoading = isLoadingEntries,
+                                    onEditEntry = onEditEntry,
+                                    onToggleFavorite = onToggleFavorite,
+                                    onDeleteEntry = onDeleteEntry,
+                                    onImageClick = onImageClick,
+                                    customMoods = customMoods,
+                                    contentPadding = screenPadding,
+                                    hasAnimatedEntrance = viewModel.hasAnimatedFeedCards,
+                                    onEntranceAnimationFinished = onEntranceAnimationFinished,
+                                    isAdFree = isAdFree,
+                                    listState = feedGridState,
+                                    isStatsOpen = isStatsDrawerOpen,
+                                    onOpenStats = onOpenStats,
+                                    statsBackdrop = {
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            StatsScreen(
+                                                entries = entries,
+                                                customMoods = customMoods,
+                                                contentPadding = statsDrawerPadding,
+                                                isAdFree = isAdFree,
+                                                listState = statsListState
+                                            )
+
+                                            // Floating "Back to Feed" pill tucked neatly below the frosted header
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
+                                                shadowElevation = 4.dp,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopCenter)
+                                                    .padding(
+                                                        top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 6.dp
+                                                    )
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable {
+                                                        CorkboardHaptics.tabTick(context, view)
+                                                        isStatsDrawerOpen = false
+                                                    }
+                                                    .pointerInput(Unit) {
+                                                        detectVerticalDragGestures { _, dragAmount ->
+                                                            if (dragAmount < -18f) {
+                                                                CorkboardHaptics.tabTick(context, view)
+                                                                isStatsDrawerOpen = false
+                                                            }
+                                                        }
+                                                    }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.KeyboardArrowUp,
+                                                        contentDescription = "Back to Feed",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Back to Feed",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                             MainTab.BOARD.index -> BoardScreen(
                                 entries = entries,
                                 isLoading = isLoadingEntries,
@@ -365,79 +430,6 @@ fun MainScreen(
                                 customMoods = customMoods,
                                 shuffleTrigger = boardShuffleTrigger
                             )
-                        }
-                    }
-
-                    // Pull-down Stats Drawer Overlay revealed from behind Feed
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isStatsDrawerOpen,
-                        enter = fadeIn() + scaleIn(initialScale = 0.96f),
-                        exit = fadeOut() + scaleOut(targetScale = 0.96f)
-                    ) {
-                        val statsDrawerPadding = PaddingValues(
-                            start = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
-                            end = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
-                            top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 46.dp,
-                            bottom = if (isTablet) innerPadding.calculateBottomPadding() + 24.dp else innerPadding.calculateBottomPadding() + (if (isShort) 54.dp else 80.dp)
-                        )
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = MaterialTheme.colorScheme.background
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                StatsScreen(
-                                    entries = entries,
-                                    customMoods = customMoods,
-                                    contentPadding = statsDrawerPadding,
-                                    isAdFree = isAdFree,
-                                    listState = statsListState
-                                )
-
-                                // Floating "Back to Feed" pill handle tucked neatly below the frosted header
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-                                    shadowElevation = 4.dp,
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(
-                                            top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 6.dp
-                                        )
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable {
-                                            CorkboardHaptics.tabTick(context, view)
-                                            isStatsDrawerOpen = false
-                                        }
-                                        .pointerInput(Unit) {
-                                            detectVerticalDragGestures { _, dragAmount ->
-                                                if (dragAmount < -18f) {
-                                                    CorkboardHaptics.tabTick(context, view)
-                                                    isStatsDrawerOpen = false
-                                                }
-                                            }
-                                        }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.KeyboardArrowUp,
-                                            contentDescription = "Back to Feed",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "Back to Feed",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }

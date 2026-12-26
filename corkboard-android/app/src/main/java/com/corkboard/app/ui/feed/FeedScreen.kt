@@ -100,7 +100,9 @@ fun FeedScreen(
     onEntranceAnimationFinished: () -> Unit = {},
     isAdFree: Boolean = false,
     listState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
-    onOpenStats: () -> Unit = {}
+    isStatsOpen: Boolean = false,
+    onOpenStats: () -> Unit = {},
+    statsBackdrop: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -165,16 +167,10 @@ fun FeedScreen(
             (if (filterPhotosOnly) 1 else 0) +
             (if (filterFavoritesOnly) 1 else 0)
 
-    val pullThresholdPx = with(density) { 96.dp.toPx() }
-    val maxPullPx = with(density) { 210.dp.toPx() }
+    val pullThresholdPx = with(density) { 104.dp.toPx() }
+    val maxPullPx = with(density) { 260.dp.toPx() }
     var rawPullPx by remember { mutableFloatStateOf(0f) }
     var crossedThreshold by remember { mutableStateOf(false) }
-
-    val animatedPullPx by animateFloatAsState(
-        targetValue = rawPullPx,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "statsPullOffset"
-    )
 
     val pullStatsNestedScroll = remember(listState, pullThresholdPx, maxPullPx, onOpenStats) {
         object : NestedScrollConnection {
@@ -197,7 +193,7 @@ fun FeedScreen(
             ): Offset {
                 val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                 if (source == NestedScrollSource.UserInput && atTop && available.y > 0f) {
-                    val nextPull = (rawPullPx + available.y * 0.62f).coerceIn(0f, maxPullPx)
+                    val nextPull = (rawPullPx + available.y * 0.68f).coerceIn(0f, maxPullPx)
                     if (!crossedThreshold && nextPull >= pullThresholdPx) {
                         crossedThreshold = true
                         CorkboardHaptics.tabTick(context, view)
@@ -233,47 +229,66 @@ fun FeedScreen(
         }
     }
 
-    val pullProgress = (animatedPullPx / pullThresholdPx).coerceIn(0f, 1.25f)
-    val isPulling = animatedPullPx > 1f
-    val topCornerRadius = (pullProgress.coerceAtMost(1f) * 26f).dp
-
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+            .background(MaterialTheme.colorScheme.background)
             .nestedScroll(pullStatsNestedScroll)
     ) {
-        // Preloader glimpse of the Stats view hiding underneath the Feed
-        if (isPulling) {
-            StatsPeekBackdrop(
-                postsCount = totalPosts,
-                moodsCount = totalMoods,
-                pullProgress = pullProgress.coerceAtMost(1f),
-                isReady = rawPullPx >= pullThresholdPx,
-                topPadding = contentPadding.calculateTopPadding(),
-                modifier = Modifier.fillMaxSize()
-            )
+        val containerHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val targetOffsetPx = if (isStatsOpen) containerHeightPx else rawPullPx
+
+        val animatedOffsetPx by animateFloatAsState(
+            targetValue = targetOffsetPx,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "feedSheetOffset"
+        )
+
+        val revealFraction = (animatedOffsetPx / pullThresholdPx).coerceIn(0f, 1f)
+        val showBackdrop = isStatsOpen || animatedOffsetPx > 1f
+        val isSheetDetached = animatedOffsetPx > 1f && animatedOffsetPx < containerHeightPx - 1f
+        val topCornerRadius = (revealFraction * 28f).dp
+
+        // The real live StatsScreen sits directly underneath the Feed for a seamless zero-cut reveal
+        if (showBackdrop) {
+            val backdropScale = if (isStatsOpen) 1f else 0.96f + (revealFraction * 0.04f)
+            val backdropAlpha = if (isStatsOpen) 1f else (0.55f + revealFraction * 0.45f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = backdropScale
+                        scaleY = backdropScale
+                        alpha = backdropAlpha
+                    }
+            ) {
+                statsBackdrop()
+            }
         }
 
-        // The entire Feed surface glides downward to physically uncover Stats underneath
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = animatedPullPx
-                },
-            shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
-            color = MaterialTheme.colorScheme.background,
-            shadowElevation = if (isPulling) 12.dp else 0.dp
-        ) {
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Adaptive(minSize = 340.dp),
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = contentPadding,
-                horizontalArrangement = Arrangement.spacedBy(if (isShort) 12.dp else 18.dp),
-                verticalItemSpacing = if (isShort) 12.dp else 18.dp
+        // The entire Feed surface glides smoothly downward to uncover the real StatsScreen underneath
+        if (animatedOffsetPx < containerHeightPx - 1f) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = animatedOffsetPx
+                    },
+                shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
+                color = MaterialTheme.colorScheme.background,
+                shadowElevation = if (isSheetDetached) 14.dp else 0.dp
             ) {
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Adaptive(minSize = 340.dp),
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = contentPadding,
+                    horizontalArrangement = Arrangement.spacedBy(if (isShort) 12.dp else 18.dp),
+                    verticalItemSpacing = if (isShort) 12.dp else 18.dp
+                ) {
             // Summary Stats Card + subtle pull-down hint tucked directly underneath
             item(key = "summary_stats", contentType = "summary_stats", span = StaggeredGridItemSpan.FullLine) {
                 Column(
@@ -455,6 +470,7 @@ fun FeedScreen(
                     }
                 }
             }
+        }
         }
         }
         }
@@ -719,160 +735,6 @@ fun StatColumn(
             letterSpacing = 1.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
         )
-    }
-}
-
-@Composable
-private fun StatsPeekBackdrop(
-    postsCount: Int,
-    moodsCount: Int,
-    pullProgress: Float,
-    isReady: Boolean,
-    topPadding: androidx.compose.ui.unit.Dp,
-    modifier: Modifier = Modifier
-) {
-    val scale = 0.93f + (pullProgress * 0.07f)
-    val contentAlpha = (0.35f + pullProgress * 0.65f).coerceIn(0f, 1f)
-    val accentColor = if (isReady) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Column(
-        modifier = modifier
-            .padding(top = topPadding + 8.dp, start = 16.dp, end = 16.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = contentAlpha
-            },
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Mini Stats Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.PieChart,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "Stats & Insights",
-                    fontFamily = RacingSansOneFontFamily,
-                    fontSize = 20.sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            Text(
-                text = if (isReady) "OPENING ✨" else "KEEP PULLING",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.9.sp,
-                color = accentColor
-            )
-        }
-
-        // Preloader preview cards hinting at Mood Breakdown & Year in Pixels underneath
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isReady) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    }
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "MOOD BREAKDOWN",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        letterSpacing = 0.8.sp
-                    )
-                    Text(
-                        text = "$moodsCount moods logged",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.75f)
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f))
-                    )
-                }
-            }
-
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isReady) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    }
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "YEAR IN PIXELS",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        letterSpacing = 0.8.sp
-                    )
-                    Text(
-                        text = "$postsCount memories",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(6) { idx ->
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(
-                                        MaterialTheme.colorScheme.primary.copy(
-                                            alpha = if (idx % 2 == 0) 0.55f else 0.22f
-                                        )
-                                    )
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
