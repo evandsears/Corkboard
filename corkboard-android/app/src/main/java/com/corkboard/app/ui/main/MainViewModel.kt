@@ -142,10 +142,11 @@ class MainViewModel(
     val isAuthLoading: StateFlow<Boolean> = _isAuthLoading.asStateFlow()
 
     // UI state
-    var selectedTab = MutableStateFlow(0) // 0: Home/Feed, 1: Gallery, 2: Random, 3: Stats
+    var selectedTab = MutableStateFlow(1) // 0: Gallery, 1: Home/Feed (centered), 2: Board
     var isComposeOpen = MutableStateFlow(false)
     var editingEntry = MutableStateFlow<Entry?>(null)
     var isSettingsOpen = MutableStateFlow(false)
+    var isWhatsNewOpen = MutableStateFlow(false)
     var fullScreenImageUrl = MutableStateFlow<String?>(null)
     var selectedGalleryEntry = MutableStateFlow<Entry?>(null)
     var entryToDelete = MutableStateFlow<Entry?>(null)

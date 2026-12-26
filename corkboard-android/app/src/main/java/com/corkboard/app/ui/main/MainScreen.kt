@@ -1,6 +1,16 @@
 package com.corkboard.app.ui.main
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,8 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material.icons.outlined.PieChart
-import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -33,6 +44,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -40,22 +52,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.corkboard.app.data.model.Entry
+import com.corkboard.app.ui.board.BoardScreen
 import com.corkboard.app.ui.components.AppHeader
 import com.corkboard.app.ui.components.ComposeBottomSheet
 import com.corkboard.app.ui.components.DeleteConfirmDialog
@@ -63,9 +80,10 @@ import com.corkboard.app.ui.components.GalleryDetailCardDialog
 import com.corkboard.app.ui.components.ImageViewerDialog
 import com.corkboard.app.ui.components.RateAppBottomSheet
 import com.corkboard.app.ui.components.SettingsDialog
+import com.corkboard.app.ui.components.WhatsNewDialog
+import com.corkboard.app.ui.components.WhatsNewPreferences
 import com.corkboard.app.ui.feed.FeedScreen
 import com.corkboard.app.ui.gallery.GalleryScreen
-import com.corkboard.app.ui.random.RandomScreen
 import com.corkboard.app.ui.stats.StatsScreen
 import com.corkboard.app.util.CorkboardHaptics
 import com.corkboard.app.util.RateAppManager
@@ -82,10 +100,9 @@ private enum class MainTab(
     val label: String,
     val icon: ImageVector
 ) {
-    HOME(0, "Home", Icons.Outlined.ViewAgenda),
-    GALLERY(1, "Gallery", Icons.Outlined.Collections),
-    RANDOM(2, "Random", Icons.Outlined.Shuffle),
-    STATS(3, "Stats", Icons.Outlined.PieChart)
+    GALLERY(0, "Gallery", Icons.Outlined.Collections),
+    HOME(1, "Home", Icons.Outlined.ViewAgenda),
+    BOARD(2, "Board", Icons.Outlined.PushPin)
 }
 
 @Composable
@@ -114,19 +131,33 @@ fun MainScreen(
     val isComposeOpen by viewModel.isComposeOpen.collectAsStateWithLifecycle()
     val editingEntry by viewModel.editingEntry.collectAsStateWithLifecycle()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
+    val isWhatsNewOpen by viewModel.isWhatsNewOpen.collectAsStateWithLifecycle()
     val fullScreenImageUrl by viewModel.fullScreenImageUrl.collectAsStateWithLifecycle()
     val selectedGalleryEntry by viewModel.selectedGalleryEntry.collectAsStateWithLifecycle()
     val entryToDelete by viewModel.entryToDelete.collectAsStateWithLifecycle()
     val isRatePromptOpen by viewModel.isRatePromptOpen.collectAsStateWithLifecycle()
 
+    var isStatsDrawerOpen by remember { mutableStateOf(false) }
+
+    // Show playful "What's New" walkthrough once on first launch of this update
+    LaunchedEffect(Unit) {
+        if (!WhatsNewPreferences.hasSeenUpdateWalkthrough(context)) {
+            viewModel.isWhatsNewOpen.value = true
+        }
+    }
+
+    BackHandler(enabled = isStatsDrawerOpen) {
+        isStatsDrawerOpen = false
+    }
+
+    val safeSelectedTab = selectedTab.coerceIn(0, MainTab.entries.lastIndex)
     val pagerState = rememberPagerState(
-        initialPage = selectedTab,
+        initialPage = safeSelectedTab,
         pageCount = { MainTab.entries.size }
     )
 
     val feedGridState = rememberLazyStaggeredGridState()
     val galleryGridState = rememberLazyGridState()
-    val randomGridState = rememberLazyStaggeredGridState()
     val statsListState = rememberLazyListState()
 
     // Sync pager settled page with ViewModel & trigger haptic feedback on swipe
@@ -138,9 +169,9 @@ fun MainScreen(
     }
 
     // Sync external selectedTab changes to pager
-    LaunchedEffect(selectedTab) {
-        if (pagerState.currentPage != selectedTab && !pagerState.isScrollInProgress) {
-            pagerState.scrollToPage(selectedTab)
+    LaunchedEffect(safeSelectedTab) {
+        if (pagerState.currentPage != safeSelectedTab && !pagerState.isScrollInProgress) {
+            pagerState.scrollToPage(safeSelectedTab)
         }
     }
 
@@ -171,6 +202,9 @@ fun MainScreen(
     val onEntranceAnimationFinished = remember(viewModel) {
         { viewModel.hasAnimatedFeedCards = true }
     }
+    val onOpenStats = remember {
+        { isStatsDrawerOpen = true }
+    }
     val onSelectTab: (Int) -> Unit = remember(
         viewModel,
         coroutineScope,
@@ -178,11 +212,12 @@ fun MainScreen(
         context,
         view,
         feedGridState,
-        galleryGridState,
-        randomGridState,
-        statsListState
+        galleryGridState
     ) {
         { tabIndex: Int ->
+            if (isStatsDrawerOpen) {
+                isStatsDrawerOpen = false
+            }
             if (pagerState.targetPage != tabIndex) {
                 CorkboardHaptics.tabTick(context, view)
                 viewModel.selectedTab.value = tabIndex
@@ -193,8 +228,6 @@ fun MainScreen(
                 val isScrolled = when (tabIndex) {
                     MainTab.HOME.index -> feedGridState.firstVisibleItemIndex > 0 || feedGridState.firstVisibleItemScrollOffset > 0
                     MainTab.GALLERY.index -> galleryGridState.firstVisibleItemIndex > 0 || galleryGridState.firstVisibleItemScrollOffset > 0
-                    MainTab.RANDOM.index -> randomGridState.firstVisibleItemIndex > 0 || randomGridState.firstVisibleItemScrollOffset > 0
-                    MainTab.STATS.index -> statsListState.firstVisibleItemIndex > 0 || statsListState.firstVisibleItemScrollOffset > 0
                     else -> false
                 }
                 if (isScrolled) {
@@ -203,8 +236,6 @@ fun MainScreen(
                         when (tabIndex) {
                             MainTab.HOME.index -> feedGridState.animateScrollToItem(0)
                             MainTab.GALLERY.index -> galleryGridState.animateScrollToItem(0)
-                            MainTab.RANDOM.index -> randomGridState.animateScrollToItem(0)
-                            MainTab.STATS.index -> statsListState.animateScrollToItem(0)
                         }
                     }
                 }
@@ -284,11 +315,19 @@ fun MainScreen(
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
+                        userScrollEnabled = pagerState.currentPage != MainTab.BOARD.index && !isStatsDrawerOpen,
                         beyondViewportPageCount = 1,
                         key = { it }
                     ) { page ->
                         when (page) {
-                            0 -> FeedScreen(
+                            MainTab.GALLERY.index -> GalleryScreen(
+                                entries = entries,
+                                onEntryClick = onGalleryEntryClick,
+                                contentPadding = screenPadding,
+                                isAdFree = isAdFree,
+                                gridState = galleryGridState
+                            )
+                            MainTab.HOME.index -> FeedScreen(
                                 entries = entries,
                                 isLoading = isLoadingEntries,
                                 onEditEntry = onEditEntry,
@@ -300,33 +339,89 @@ fun MainScreen(
                                 hasAnimatedEntrance = viewModel.hasAnimatedFeedCards,
                                 onEntranceAnimationFinished = onEntranceAnimationFinished,
                                 isAdFree = isAdFree,
-                                listState = feedGridState
+                                listState = feedGridState,
+                                onOpenStats = onOpenStats
                             )
-                            1 -> GalleryScreen(
+                            MainTab.BOARD.index -> BoardScreen(
                                 entries = entries,
+                                isLoading = isLoadingEntries,
                                 onEntryClick = onGalleryEntryClick,
-                                contentPadding = screenPadding,
-                                isAdFree = isAdFree,
-                                gridState = galleryGridState
-                            )
-                            2 -> RandomScreen(
-                                entries = entries,
-                                onEditEntry = onEditEntry,
-                                onToggleFavorite = onToggleFavorite,
-                                onDeleteEntry = onDeleteEntry,
-                                onImageClick = onImageClick,
                                 customMoods = customMoods,
-                                contentPadding = screenPadding,
-                                isAdFree = isAdFree,
-                                listState = randomGridState
+                                contentPadding = innerPadding
                             )
-                            3 -> StatsScreen(
-                                entries = entries,
-                                customMoods = customMoods,
-                                contentPadding = screenPadding,
-                                isAdFree = isAdFree,
-                                listState = statsListState
-                            )
+                        }
+                    }
+
+                    // Pull-down Stats Drawer Overlay revealed from top of Feed
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isStatsDrawerOpen,
+                        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                    ) {
+                        val statsDrawerPadding = PaddingValues(
+                            start = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+                            end = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+                            top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 46.dp,
+                            bottom = if (isTablet) innerPadding.calculateBottomPadding() + 24.dp else innerPadding.calculateBottomPadding() + (if (isShort) 54.dp else 80.dp)
+                        )
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                StatsScreen(
+                                    entries = entries,
+                                    customMoods = customMoods,
+                                    contentPadding = statsDrawerPadding,
+                                    isAdFree = isAdFree,
+                                    listState = statsListState
+                                )
+
+                                // Floating "Back to Feed" pill handle tucked neatly below the frosted header
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(
+                                            top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 6.dp
+                                        )
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            CorkboardHaptics.tabTick(context, view)
+                                            isStatsDrawerOpen = false
+                                        }
+                                        .pointerInput(Unit) {
+                                            detectVerticalDragGestures { _, dragAmount ->
+                                                if (dragAmount < -18f) {
+                                                    CorkboardHaptics.tabTick(context, view)
+                                                    isStatsDrawerOpen = false
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                                            contentDescription = "Back to Feed",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Back to Feed",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -407,7 +502,21 @@ fun MainScreen(
             onReminderModeChange = { viewModel.setReminderMode(it) },
             reminderHour = reminderHour,
             reminderMinute = reminderMinute,
-            onReminderTimeChange = { hour, minute -> viewModel.setReminderTime(hour, minute) }
+            onReminderTimeChange = { hour, minute -> viewModel.setReminderTime(hour, minute) },
+            onReplayWhatsNew = {
+                viewModel.isSettingsOpen.value = false
+                viewModel.isWhatsNewOpen.value = true
+            }
+        )
+    }
+
+    // Playful "What's New" Update Walkthrough
+    if (isWhatsNewOpen) {
+        WhatsNewDialog(
+            onDismiss = {
+                WhatsNewPreferences.markUpdateWalkthroughSeen(context)
+                viewModel.isWhatsNewOpen.value = false
+            }
         )
     }
 

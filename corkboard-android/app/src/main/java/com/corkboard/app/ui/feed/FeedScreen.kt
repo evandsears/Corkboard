@@ -1,5 +1,8 @@
 package com.corkboard.app.ui.feed
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,10 +49,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
@@ -86,10 +99,12 @@ fun FeedScreen(
     hasAnimatedEntrance: Boolean = false,
     onEntranceAnimationFinished: () -> Unit = {},
     isAdFree: Boolean = false,
-    listState: LazyStaggeredGridState = rememberLazyStaggeredGridState()
+    listState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    onOpenStats: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val density = LocalDensity.current
     val adaptiveInfo = rememberWindowAdaptiveInfo()
     val isShort = adaptiveInfo.isShortScreen
 
@@ -150,30 +165,194 @@ fun FeedScreen(
             (if (filterPhotosOnly) 1 else 0) +
             (if (filterFavoritesOnly) 1 else 0)
 
-    LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Adaptive(minSize = 340.dp),
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(if (isShort) 12.dp else 18.dp),
-        verticalItemSpacing = if (isShort) 12.dp else 18.dp
+    val pullThresholdPx = with(density) { 84.dp.toPx() }
+    val maxPullPx = with(density) { 140.dp.toPx() }
+    var rawPullPx by remember { mutableFloatStateOf(0f) }
+    var crossedThreshold by remember { mutableStateOf(false) }
+
+    val animatedPullPx by animateFloatAsState(
+        targetValue = rawPullPx,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "statsPullOffset"
+    )
+
+    val pullStatsNestedScroll = remember(listState, pullThresholdPx, maxPullPx, onOpenStats) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && rawPullPx > 0f && available.y < 0f) {
+                    val consumedY = available.y.coerceAtLeast(-rawPullPx)
+                    rawPullPx = (rawPullPx + consumedY).coerceAtLeast(0f)
+                    if (rawPullPx < pullThresholdPx) {
+                        crossedThreshold = false
+                    }
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                if (source == NestedScrollSource.UserInput && atTop && available.y > 0f) {
+                    val nextPull = (rawPullPx + available.y * 0.52f).coerceIn(0f, maxPullPx)
+                    if (!crossedThreshold && nextPull >= pullThresholdPx) {
+                        crossedThreshold = true
+                        CorkboardHaptics.tabTick(context, view)
+                    }
+                    rawPullPx = nextPull
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawPullPx >= pullThresholdPx) {
+                    rawPullPx = 0f
+                    crossedThreshold = false
+                    CorkboardHaptics.fabClick(context, view)
+                    onOpenStats()
+                    return available
+                }
+                if (rawPullPx > 0f) {
+                    rawPullPx = 0f
+                    crossedThreshold = false
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (rawPullPx > 0f) {
+                    rawPullPx = 0f
+                    crossedThreshold = false
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val pullProgress = (animatedPullPx / pullThresholdPx).coerceIn(0f, 1.25f)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(pullStatsNestedScroll)
     ) {
-        // Top Banner Ad (hidden if ad-free)
-        if (!isAdFree) {
-            item(key = "top_banner_ad", contentType = "top_banner_ad", span = StaggeredGridItemSpan.FullLine) {
-                AdBannerView()
+        // Animated pull-down indicator pill peeking from beneath the header
+        if (animatedPullPx > 4f) {
+            val ready = rawPullPx >= pullThresholdPx
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                ),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = contentPadding.calculateTopPadding() + 4.dp)
+                    .graphicsLayer {
+                        alpha = (pullProgress * 1.4f).coerceIn(0f, 1f)
+                        scaleX = 0.88f + (pullProgress.coerceAtMost(1f) * 0.12f)
+                        scaleY = 0.88f + (pullProgress.coerceAtMost(1f) * 0.12f)
+                        translationY = (animatedPullPx * 0.28f)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PieChart,
+                        contentDescription = null,
+                        tint = if (ready) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (ready) "Release for Stats ✨" else "Pull down for Stats",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (ready) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
 
-        // Summary Stats Card (adaptive)
-        item(key = "summary_stats", contentType = "summary_stats", span = StaggeredGridItemSpan.FullLine) {
-            SummaryStatsCard(
-                postsCount = totalPosts,
-                photosCount = totalPhotos,
-                moodsCount = totalMoods,
-                isCompact = isShort
-            )
-        }
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Adaptive(minSize = 340.dp),
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = animatedPullPx * 0.55f
+                },
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(if (isShort) 12.dp else 18.dp),
+            verticalItemSpacing = if (isShort) 12.dp else 18.dp
+        ) {
+            // Subtle pull-for-stats hint pill at the very top of the feed
+            item(key = "pull_stats_hint", contentType = "pull_stats_hint", span = StaggeredGridItemSpan.FullLine) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                CorkboardHaptics.tabTick(context, view)
+                                onOpenStats()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Pull down for Stats",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // Top Banner Ad (hidden if ad-free)
+            if (!isAdFree) {
+                item(key = "top_banner_ad", contentType = "top_banner_ad", span = StaggeredGridItemSpan.FullLine) {
+                    AdBannerView()
+                }
+            }
+
+            // Summary Stats Card (adaptive, tapping also opens full Stats drawer)
+            item(key = "summary_stats", contentType = "summary_stats", span = StaggeredGridItemSpan.FullLine) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (isShort) 18.dp else 24.dp))
+                        .clickable {
+                            CorkboardHaptics.tabTick(context, view)
+                            onOpenStats()
+                        }
+                ) {
+                    SummaryStatsCard(
+                        postsCount = totalPosts,
+                        photosCount = totalPhotos,
+                        moodsCount = totalMoods,
+                        isCompact = isShort
+                    )
+                }
+            }
 
         // Filters Pill Row
         item(key = "filters_bar", contentType = "filters_bar", span = StaggeredGridItemSpan.FullLine) {
@@ -305,6 +484,7 @@ fun FeedScreen(
                     }
                 }
             }
+        }
         }
     }
 

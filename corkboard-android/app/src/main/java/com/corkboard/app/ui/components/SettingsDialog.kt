@@ -117,6 +117,7 @@ import com.corkboard.app.util.CorkboardHaptics
 import com.corkboard.app.util.ImageUtils
 import com.corkboard.app.util.RateAppManager
 import com.corkboard.app.util.rememberWindowAdaptiveInfo
+import com.corkboard.app.worker.DailyReminderWorker
 import com.corkboard.app.worker.NotificationPreferences
 import com.corkboard.app.worker.ReminderMode
 import kotlinx.collections.immutable.ImmutableList
@@ -164,7 +165,8 @@ fun SettingsDialog(
     onReminderModeChange: (ReminderMode) -> Unit = {},
     reminderHour: Int = NotificationPreferences.DEFAULT_SCHEDULED_HOUR,
     reminderMinute: Int = NotificationPreferences.DEFAULT_SCHEDULED_MINUTE,
-    onReminderTimeChange: (Int, Int) -> Unit = { _, _ -> }
+    onReminderTimeChange: (Int, Int) -> Unit = { _, _ -> },
+    onReplayWhatsNew: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -810,6 +812,59 @@ fun SettingsDialog(
 
                     SettingsDivider()
 
+                    // Replay What's New Walkthrough
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                CorkboardHaptics.tabTick(context, view)
+                                onReplayWhatsNew()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "What's New Walkthrough",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Replay the quick tour of the new layout & Board",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    SettingsDivider()
+
                     // Version Info
                     Row(
                         modifier = Modifier
@@ -829,6 +884,58 @@ fun SettingsDialog(
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.outline
                         )
+                    }
+                }
+
+                // DEBUG-ONLY TESTING TOOLS (hidden in Play Store release builds)
+                if (BuildConfig.DEBUG) {
+                    SettingsGroup(title = "SANDBOX TEST TOOLS (DEBUG ONLY)") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Preview the new rotating daily reminder nudges immediately without waiting until reminder time.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    CorkboardHaptics.fabClick(context, view)
+                                    val hasPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasPermission) {
+                                        DailyReminderWorker.showReminderNotification(context)
+                                        Toast.makeText(
+                                            context,
+                                            "Test reminder sent! Check your notifications.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Enable notifications above first to preview nudges.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Send Test Notification", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
 

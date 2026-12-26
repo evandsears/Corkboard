@@ -499,6 +499,38 @@ class DailyReminderWorker(
             notificationManager.cancel(NOTIFICATION_ID)
         }
 
+        private const val KEY_LAST_NUDGE_INDEX = "last_reminder_nudge_index"
+
+        private val REMINDER_NUDGES: List<Pair<String, String>> = listOf(
+            "Pin a thought before it floats away 📌" to "Got 30 seconds? Jot down one little moment from today.",
+            "Quick vibe check ✨" to "How's today feeling so far? Drop a quick note on your board.",
+            "Your corkboard has an open spot 🗒️" to "Anything funny, cozy, or worth remembering today?",
+            "Tiny moment check-in ☕" to "Big day or quiet day — either way, future-you will love reading this.",
+            "What's on your mind? 💭" to "Leave a quick sticky note for today before it slips by.",
+            "Catch today in a sentence ✍️" to "You don't need a whole essay — even one line counts.",
+            "Little snapshot of today? 📸" to "Write a quick thought or pin a favorite photo from today.",
+            "Hey, how's your headspace? 🍃" to "Log your mood and a quick note to keep your streak cozy.",
+            "Don't let today blur together 🌤️" to "What's one small thing that stood out today?",
+            "Fresh sticky note ready 📝" to "Tap to pin whatever you're feeling right now.",
+            "A quick hello from your journal 👋" to "Take a breather and jot down a quick memory from today.",
+            "Mood of the day? 🎨" to "Drop a mood pill and a few words onto your corkboard.",
+            "Save a tiny piece of today 🫙" to "Even the ordinary days make great memories later.",
+            "Pause for a quick reflection 🌙" to "What made you smile, sigh, or think today?",
+            "Your board misses you 📌" to "Pin a quick thought, win, or random observation from today.",
+            "One minute for yourself 💛" to "Check in with how you're feeling and drop a quick entry.",
+            "Today's highlight reel 🎞️" to "What's one detail from today you don't want to forget?",
+            "Washi tape is ready 🎀" to "Stick a quick reflection onto your board before the day wraps up."
+        )
+
+        internal fun pickNextReminderNudge(context: Context): Pair<String, String> {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val lastIndex = prefs.getInt(KEY_LAST_NUDGE_INDEX, -1)
+            val candidates = REMINDER_NUDGES.indices.filter { it != lastIndex }
+            val nextIndex = candidates.random()
+            prefs.edit().putInt(KEY_LAST_NUDGE_INDEX, nextIndex).apply()
+            return REMINDER_NUDGES[nextIndex]
+        }
+
         fun showReminderNotification(context: Context) {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -523,11 +555,13 @@ class DailyReminderWorker(
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val (title, body) = pickNextReminderNudge(context)
+
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_corkboard)
-                .setContentTitle("Time to reflect ✍️")
-                .setContentText("You haven't added an entry today. Take a quick moment for yourself.")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("You haven't added an entry today. Take a quick moment for yourself."))
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)

@@ -71,18 +71,21 @@ Committed across `6522366`, `1f2fae8`, `5d47008`, and `893614f`:
 
 ---
 
-## 3. Next Up: Android Port (`corkboard-android/`)
+## 3. Completed: Android Port & UX Enhancements (`corkboard-android/`)
 
-Ready to build native Jetpack Compose parity in `corkboard-android/app/src/main/java/com/corkboard/app/`:
+Implemented in native Jetpack Compose on `experiment/sandbox` and verified with `./gradlew :app:compileDebugKotlin`:
 
-1. **Layout & Distribution (`ui/board/BoardLayout.kt`)**
-   - Port `hash2D`, `rand01`, `getEntryDistribution`, `estimateNoteHeight`, `getBoardCellSlot`, `getVisibleBoardSlots`, `getVisibleBoardDecorations`, and `getStickyNotePalette` using the exact finalized constants (`272×282dp` cells, `204dp` notes, `17/18/16dp` safe insets, `34–64dp` emojis, `48–62dp` squiggles, `24–30dp` pushpins, `8dp` clearance).
-2. **Board Screen & Gestures (`ui/board/BoardScreen.kt`)**
-   - Full-bleed Compose canvas with world-locked cork dot grain (`Canvas`), smooth 1-finger pan + 2-finger pinch-to-zoom (`detectTransformGestures` / custom `awaitEachGesture`), tap-to-open `GalleryDetailCardDialog`, floating Shuffle FAB with `CorkboardHaptics`, and 3-phase spring gather/burst shuffle animation.
-3. **Sticky Note & Decorations (`ui/board/StickyNoteCard.kt`, `ui/board/BoardDecorationItem.kt`)**
-   - Idiomatic Compose sticky note card with jagged washi tape `Path`, `104dp` Coil image + `maxLines = 3` (`maxLines = 4` for text-only), dynamic text sizing, mood pill, relative timestamp, and favorite heart.
-   - Native Android emoji stickers (with die-cut white vinyl outline + shadow), 5 Compose `Canvas` squiggle paths (matching the cleaned-up Web variants), and 2.5D glossy pushpin `Canvas` drawing.
-4. **Main Shell Integration (`ui/main/MainScreen.kt`)**
-   - Replace the `Random` tab with `Board` (`Icons.Rounded.PushPin` / `Icons.Outlined.PushPin`), disable pager/tab swipe while on `Board`, hide banner ad on `Board`, and integrate `HazeState` cleanly with the frosted top header / bottom nav bar.
-5. **Verification**
-   - Compile with `./gradlew :app:compileDebugKotlin` (or `.\gradlew.bat :app:compileDebugKotlin` on Windows) and verify side-by-side install with the `.debug` build.
+1. **Infinite Corkboard (`ui/board/`)**
+   - **`BoardLayout.kt`**: Ported `hash2D`, `rand01`, `getEntryDistribution`, `estimateNoteHeight`, `getBoardCellSlot`, `getVisibleBoardSlots`, `getVisibleBoardDecorations`, and `getStickyNotePalette` using the finalized Web constants (`272×282dp` cells, `204dp` notes, `17/18/16dp` safe insets, `34–64dp` emojis, `48–62dp` squiggles, `24–30dp` pushpins, `8dp` clearance).
+   - **`BoardScreen.kt`**: Full-bleed Compose canvas with world-locked cork dot grain, smooth 1-finger pan + 2-finger pinch-to-zoom, tap-to-open `GalleryDetailCardDialog`, floating Shuffle FAB with `CorkboardHaptics`, and 3-phase gather → re-seed → burst shuffle animation.
+   - **`StickyNoteCard.kt` & `BoardDecorationItem.kt`**: Sticky note card with jagged washi tape `Path`, `104dp` Coil image + `maxLines = 3` (`maxLines = 4` text-only), dynamic text sizing, mood pill, relative timestamp, favorite heart, native emoji stickers (with glyph-fallback check), 5 Compose `Canvas` squiggles, and 2.5D glossy pushpins.
+2. **Centered 3-Tab Navigation & Pull-Down Stats (`ui/main/MainScreen.kt`, `ui/main/MainViewModel.kt`, `ui/feed/FeedScreen.kt`)**
+   - Simplified navigation to 3 centered tabs: **Gallery** (left), **Home** (center, default), **Board** (right), disabling horizontal tab-swipe while on `Board` or when the Stats drawer is open.
+   - Tucked **Stats** into a pull-down drawer at the top of the Feed (overscroll gesture with haptic detent + animated *"Pull down for Stats"* / *"Release for Stats ✨"* pill, plus tapping the hint or summary card), with a *"Back to Feed"* pull-up/tap handle and system Back support.
+3. **Playful "What's New" Walkthrough (`ui/components/WhatsNewDialog.kt`)**
+   - 3-slide interactive walkthrough auto-shown once on first launch of this update explaining the new 3-tab layout, pull-down Stats trick, and infinite Board controls.
+   - Replayable anytime from **Settings → What's New Walkthrough**.
+4. **Rotating Daily Reminder Nudges & Debug Test Tool (`worker/DailyReminderWorker.kt`, `ui/components/SettingsDialog.kt`)**
+   - Replaced the single static reminder message with 18 varied, warm/playful title + body pairs that avoid repeating the same nudge twice in a row.
+   - Added a `BuildConfig.DEBUG`-only **Send Test Notification** button in Settings for instant previewing on test devices (automatically stripped from Play Store release builds).
+
