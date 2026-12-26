@@ -388,13 +388,13 @@ fun MainScreen(
                                                     )
                                                     .clip(RoundedCornerShape(50))
                                                     .clickable {
-                                                        CorkboardHaptics.tabTick(context, view)
+                                                        CorkboardHaptics.statsDrawerSnap(context, view)
                                                         isStatsDrawerOpen = false
                                                     }
                                                     .pointerInput(Unit) {
                                                         detectVerticalDragGestures { _, dragAmount ->
                                                             if (dragAmount < -18f) {
-                                                                CorkboardHaptics.tabTick(context, view)
+                                                                CorkboardHaptics.statsDrawerSnap(context, view)
                                                                 isStatsDrawerOpen = false
                                                             }
                                                         }

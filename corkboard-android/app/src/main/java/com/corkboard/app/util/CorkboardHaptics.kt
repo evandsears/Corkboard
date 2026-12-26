@@ -266,6 +266,69 @@ object CorkboardHaptics {
     }
 
     /**
+     * Tier 2+: Pull-Down Threshold Detent (Peeling Feed down to reveal Stats)
+     * Crisp mechanical latch click right as the user crosses the reveal threshold.
+     */
+    fun pullThresholdClick(context: Context, view: View? = null) {
+        if (!canPlayHaptic(context)) return
+        val vibrator = getVibrator(context)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && vibrator != null &&
+            vibrator.areAllPrimitivesSupported(
+                VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                VibrationEffect.Composition.PRIMITIVE_CLICK
+            )
+        ) {
+            vibrator.vibrate(
+                VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.55f)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.95f, 22)
+                    .compose()
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator != null) {
+            val timings = longArrayOf(0, 10, 18, 18)
+            val amplitudes = intArrayOf(0, 95, 0, 210)
+            vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+        } else if (view != null) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        }
+    }
+
+    /**
+     * Tier 2: Stats Sheet Settle Snap (Releasing to open or tucking Stats back away)
+     */
+    fun statsDrawerSnap(context: Context, view: View? = null) {
+        if (!canPlayHaptic(context)) return
+        val vibrator = getVibrator(context)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && vibrator != null &&
+            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD)
+        ) {
+            vibrator.vibrate(
+                VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.7f)
+                    .compose()
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && vibrator != null &&
+            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
+        ) {
+            vibrator.vibrate(
+                VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.75f)
+                    .compose()
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+        } else if (view != null) {
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createOneShot(16, 150))
+        }
+    }
+
+    /**
      * Tier 4: Warning / Destructive (Opening delete dialog or deleting)
      */
     fun warningThud(context: Context, view: View? = null) {

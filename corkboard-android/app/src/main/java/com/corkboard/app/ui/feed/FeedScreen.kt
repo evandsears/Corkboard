@@ -170,6 +170,7 @@ fun FeedScreen(
     val pullThresholdPx = with(density) { 104.dp.toPx() }
     val maxPullPx = with(density) { 260.dp.toPx() }
     var rawPullPx by remember { mutableFloatStateOf(0f) }
+    var crossedMidpoint by remember { mutableStateOf(false) }
     var crossedThreshold by remember { mutableStateOf(false) }
 
     val pullStatsNestedScroll = remember(listState, pullThresholdPx, maxPullPx, onOpenStats) {
@@ -180,6 +181,9 @@ fun FeedScreen(
                     rawPullPx = (rawPullPx + consumedY).coerceAtLeast(0f)
                     if (rawPullPx < pullThresholdPx) {
                         crossedThreshold = false
+                    }
+                    if (rawPullPx < pullThresholdPx * 0.45f) {
+                        crossedMidpoint = false
                     }
                     return Offset(0f, consumedY)
                 }
@@ -194,9 +198,13 @@ fun FeedScreen(
                 val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                 if (source == NestedScrollSource.UserInput && atTop && available.y > 0f) {
                     val nextPull = (rawPullPx + available.y * 0.68f).coerceIn(0f, maxPullPx)
+                    if (!crossedMidpoint && nextPull >= pullThresholdPx * 0.45f) {
+                        crossedMidpoint = true
+                        CorkboardHaptics.sliceTick(context, view)
+                    }
                     if (!crossedThreshold && nextPull >= pullThresholdPx) {
                         crossedThreshold = true
-                        CorkboardHaptics.tabTick(context, view)
+                        CorkboardHaptics.pullThresholdClick(context, view)
                     }
                     rawPullPx = nextPull
                     return Offset(0f, available.y)
@@ -207,13 +215,15 @@ fun FeedScreen(
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (rawPullPx >= pullThresholdPx) {
                     rawPullPx = 0f
+                    crossedMidpoint = false
                     crossedThreshold = false
-                    CorkboardHaptics.fabClick(context, view)
+                    CorkboardHaptics.statsDrawerSnap(context, view)
                     onOpenStats()
                     return available
                 }
                 if (rawPullPx > 0f) {
                     rawPullPx = 0f
+                    crossedMidpoint = false
                     crossedThreshold = false
                 }
                 return Velocity.Zero
@@ -222,6 +232,7 @@ fun FeedScreen(
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (rawPullPx > 0f) {
                     rawPullPx = 0f
+                    crossedMidpoint = false
                     crossedThreshold = false
                 }
                 return Velocity.Zero
