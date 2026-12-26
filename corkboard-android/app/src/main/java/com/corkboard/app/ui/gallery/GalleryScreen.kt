@@ -55,17 +55,6 @@ fun GalleryScreen(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Top Ad Banner spanning full width (hidden if ad-free)
-        if (!isAdFree) {
-            item(
-                span = { GridItemSpan(maxLineSpan) },
-                key = "top_gallery_ad",
-                contentType = "top_banner_ad"
-            ) {
-                AdBannerView()
-            }
-        }
-
         if (photoEntries.isEmpty()) {
             item(
                 span = { GridItemSpan(maxLineSpan) },

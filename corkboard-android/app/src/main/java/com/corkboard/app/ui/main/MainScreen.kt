@@ -19,12 +19,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -83,6 +87,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.corkboard.app.data.model.Entry
 import com.corkboard.app.ui.board.BoardScreen
+import com.corkboard.app.ui.components.AdBannerView
 import com.corkboard.app.ui.components.AppHeader
 import com.corkboard.app.ui.components.ComposeBottomSheet
 import com.corkboard.app.ui.components.DeleteConfirmDialog
@@ -272,6 +277,7 @@ fun MainScreen(
                     pagerState = pagerState,
                     hazeState = hazeState,
                     isShort = isShort,
+                    isAdFree = isAdFree,
                     onSelectTab = onSelectTab
                 )
             }
@@ -589,6 +595,7 @@ private fun CorkboardBottomBar(
     pagerState: PagerState,
     hazeState: HazeState,
     isShort: Boolean,
+    isAdFree: Boolean,
     onSelectTab: (Int) -> Unit
 ) {
     val currentNavTab by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
@@ -602,30 +609,40 @@ private fun CorkboardBottomBar(
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
-    NavigationBar(
+    Column(
         modifier = Modifier
+            .fillMaxWidth()
             .hazeEffect(state = hazeState, style = HazeMaterials.regular())
-            .then(if (isShort) Modifier.height(52.dp) else Modifier),
-        containerColor = Color.Transparent,
-        tonalElevation = 0.dp
+            .navigationBarsPadding()
     ) {
-        MainTab.entries.forEach { tab ->
-            NavigationBarItem(
-                selected = currentNavTab == tab.index,
-                onClick = { onSelectTab(tab.index) },
-                alwaysShowLabel = showNavLabels,
-                icon = {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        modifier = Modifier.size(navIconSize)
-                    )
-                },
-                label = if (showNavLabels) {
-                    { Text(tab.label, fontSize = 10.sp) }
-                } else null,
-                colors = itemColors
-            )
+        NavigationBar(
+            modifier = if (isShort) Modifier.height(52.dp) else Modifier,
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
+            windowInsets = WindowInsets(0, 0, 0, 0)
+        ) {
+            MainTab.entries.forEach { tab ->
+                NavigationBarItem(
+                    selected = currentNavTab == tab.index,
+                    onClick = { onSelectTab(tab.index) },
+                    alwaysShowLabel = showNavLabels,
+                    icon = {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            modifier = Modifier.size(navIconSize)
+                        )
+                    },
+                    label = if (showNavLabels) {
+                        { Text(tab.label, fontSize = 10.sp) }
+                    } else null,
+                    colors = itemColors
+                )
+            }
+        }
+
+        if (!isAdFree) {
+            AdBannerView(docked = true)
         }
     }
 }

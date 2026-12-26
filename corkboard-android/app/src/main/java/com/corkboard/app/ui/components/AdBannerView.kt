@@ -28,7 +28,8 @@ import com.google.android.gms.ads.LoadAdError
 
 @Composable
 fun AdBannerView(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    docked: Boolean = false
 ) {
     var adFailed by remember { mutableStateOf(false) }
 
@@ -38,7 +39,8 @@ fun AdBannerView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val displayMetrics = context.resources.displayMetrics
     val screenWidthDp = (displayMetrics.widthPixels / displayMetrics.density).toInt()
-    val adWidth = (screenWidthDp - 32).coerceAtLeast(320)
+    val horizontalInsetDp = if (docked) 24 else 32
+    val adWidth = (screenWidthDp - horizontalInsetDp).coerceAtLeast(320)
     val adaptiveAdSize = remember(adWidth) {
         AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidth)
     }
@@ -85,8 +87,14 @@ fun AdBannerView(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 8.dp)
-            .clip(RoundedCornerShape(16.dp)),
+            .then(
+                if (docked) {
+                    Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp)
+                } else {
+                    Modifier.padding(top = 6.dp, bottom = 8.dp)
+                }
+            )
+            .clip(RoundedCornerShape(if (docked) 12.dp else 16.dp)),
         contentAlignment = Alignment.Center
     ) {
         AndroidView(

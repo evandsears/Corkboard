@@ -116,12 +116,6 @@ fun StatsScreen(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(if (isShort) 10.dp else 16.dp)
     ) {
-        if (!isAdFree) {
-            item(key = "top_stats_ad", contentType = "top_banner_ad") {
-                AdBannerView()
-            }
-        }
-
         if (isTablet) {
             item(key = "tablet_dashboard_row", contentType = "tablet_dashboard") {
                 Row(

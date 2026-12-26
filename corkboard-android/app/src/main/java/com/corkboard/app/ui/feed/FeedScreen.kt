@@ -327,13 +327,6 @@ fun FeedScreen(
                 }
             }
 
-            // Top Banner Ad (hidden if ad-free)
-            if (!isAdFree) {
-                item(key = "top_banner_ad", contentType = "top_banner_ad", span = StaggeredGridItemSpan.FullLine) {
-                    AdBannerView()
-                }
-            }
-
             // Summary Stats Card (adaptive, tapping also opens full Stats drawer)
             item(key = "summary_stats", contentType = "summary_stats", span = StaggeredGridItemSpan.FullLine) {
                 Box(
