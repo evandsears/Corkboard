@@ -294,12 +294,30 @@ fun FeedScreen(
             horizontalArrangement = Arrangement.spacedBy(if (isShort) 12.dp else 18.dp),
             verticalItemSpacing = if (isShort) 12.dp else 18.dp
         ) {
-            // Subtle pull-for-stats hint pill at the very top of the feed
-            item(key = "pull_stats_hint", contentType = "pull_stats_hint", span = StaggeredGridItemSpan.FullLine) {
-                Box(
+            // Summary Stats Card + subtle pull-down hint tucked directly underneath
+            item(key = "summary_stats", contentType = "summary_stats", span = StaggeredGridItemSpan.FullLine) {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(if (isShort) 18.dp else 24.dp))
+                            .clickable {
+                                CorkboardHaptics.tabTick(context, view)
+                                onOpenStats()
+                            }
+                    ) {
+                        SummaryStatsCard(
+                            postsCount = totalPosts,
+                            photosCount = totalPhotos,
+                            moodsCount = totalMoods,
+                            isCompact = isShort
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
@@ -324,26 +342,6 @@ fun FeedScreen(
                             fontWeight = FontWeight.Medium
                         )
                     }
-                }
-            }
-
-            // Summary Stats Card (adaptive, tapping also opens full Stats drawer)
-            item(key = "summary_stats", contentType = "summary_stats", span = StaggeredGridItemSpan.FullLine) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(if (isShort) 18.dp else 24.dp))
-                        .clickable {
-                            CorkboardHaptics.tabTick(context, view)
-                            onOpenStats()
-                        }
-                ) {
-                    SummaryStatsCard(
-                        postsCount = totalPosts,
-                        photosCount = totalPhotos,
-                        moodsCount = totalMoods,
-                        isCompact = isShort
-                    )
                 }
             }
 
