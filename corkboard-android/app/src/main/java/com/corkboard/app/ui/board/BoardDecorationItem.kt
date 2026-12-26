@@ -1,16 +1,22 @@
 package com.corkboard.app.ui.board
 
+import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.util.LruCache
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -20,13 +26,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Curated expressive & journaling Android Noto Color Emoji stickers.
@@ -67,10 +82,87 @@ private val DARK_DECOR_PALETTE = listOf(
 )
 
 private val glyphPaint = Paint()
+private val emojiStickerCache = LruCache<String, ImageBitmap>(64)
 
 private fun resolveSupportedEmoji(index: Int): String {
     val (preferred, fallback) = EMOJI_STICKERS[index % EMOJI_STICKERS.size]
     return if (glyphPaint.hasGlyph(preferred)) preferred else fallback
+}
+
+/**
+ * Renders a native color emoji with a form-fitting die-cut white vinyl outline
+ * and soft cast shadow into a cached [ImageBitmap].
+ */
+private fun getOrCreateDieCutEmojiSticker(
+    emoji: String,
+    sizePx: Int,
+    density: Float,
+    isDark: Boolean
+): ImageBitmap {
+    val bucketSizePx = ((sizePx + 7) / 8) * 8
+    val cacheKey = "$emoji|$bucketSizePx|$isDark"
+    emojiStickerCache.get(cacheKey)?.let { return it }
+
+    val strokePx = (3.0f * density).coerceAtLeast(3f)
+    val shadowBlurPx = (2.8f * density).coerceAtLeast(2f)
+    val shadowOffsetYPx = (2.4f * density).coerceAtLeast(2f)
+    val pad = ceil(strokePx + shadowBlurPx + shadowOffsetYPx + 2f).toInt()
+    val totalSize = (bucketSizePx + pad * 2).coerceAtLeast(32)
+
+    // 1. Render raw native color emoji centered
+    val rawBitmap = Bitmap.createBitmap(totalSize, totalSize, Bitmap.Config.ARGB_8888)
+    val rawCanvas = AndroidCanvas(rawBitmap)
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = bucketSizePx * 0.78f
+        textAlign = Paint.Align.CENTER
+    }
+    val fm = textPaint.fontMetrics
+    val baselineY = totalSize / 2f - (fm.ascent + fm.descent) / 2f
+    rawCanvas.drawText(emoji, totalSize / 2f, baselineY, textPaint)
+
+    // 2. Dilate emoji alpha into a form-fitting die-cut white vinyl silhouette
+    val stickerWhite = if (isDark) Color(0xFFF5ECE6).toArgb() else Color(0xFFFFFDFB).toArgb()
+    val outlineBitmap = Bitmap.createBitmap(totalSize, totalSize, Bitmap.Config.ARGB_8888)
+    val outlineCanvas = AndroidCanvas(outlineBitmap)
+    val whiteMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = PorterDuffColorFilter(stickerWhite, PorterDuff.Mode.SRC_IN)
+    }
+
+    val ringSteps = 16
+    val radii = floatArrayOf(strokePx * 0.55f, strokePx)
+    for (r in radii) {
+        for (i in 0 until ringSteps) {
+            val angle = (2.0 * PI * i) / ringSteps
+            val dx = (cos(angle) * r).toFloat()
+            val dy = (sin(angle) * r).toFloat()
+            outlineCanvas.drawBitmap(rawBitmap, dx, dy, whiteMaskPaint)
+        }
+    }
+    outlineCanvas.drawBitmap(rawBitmap, 0f, 0f, whiteMaskPaint)
+
+    // 3. Composite soft cast shadow + white die-cut outline + crisp emoji foreground
+    val finalBitmap = Bitmap.createBitmap(totalSize, totalSize, Bitmap.Config.ARGB_8888)
+    val finalCanvas = AndroidCanvas(finalBitmap)
+
+    val shadowColor = if (isDark) {
+        Color.Black.copy(alpha = 0.45f).toArgb()
+    } else {
+        Color(0xFF44260E).copy(alpha = 0.22f).toArgb()
+    }
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = PorterDuffColorFilter(shadowColor, PorterDuff.Mode.SRC_IN)
+        maskFilter = BlurMaskFilter(shadowBlurPx, BlurMaskFilter.Blur.NORMAL)
+    }
+    finalCanvas.drawBitmap(outlineBitmap, 0f, shadowOffsetYPx, shadowPaint)
+    finalCanvas.drawBitmap(outlineBitmap, 0f, 0f, null)
+    finalCanvas.drawBitmap(rawBitmap, 0f, 0f, null)
+
+    rawBitmap.recycle()
+    outlineBitmap.recycle()
+
+    val imageBitmap = finalBitmap.asImageBitmap()
+    emojiStickerCache.put(cacheKey, imageBitmap)
+    return imageBitmap
 }
 
 @Composable
@@ -139,30 +231,23 @@ private fun EmojiStickerArt(
     sizeDp: Float,
     isDark: Boolean
 ) {
-    val fontSize = (sizeDp * 0.72f).sp
-    val stickerBacking = if (isDark) Color(0xFFF5ECE6) else Color(0xFFFFFDFB)
-    val shadowColor = if (isDark) Color.Black.copy(alpha = 0.38f) else Color(0xFF44260E).copy(alpha = 0.20f)
-
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-        // Soft vinyl sticker backing circle + drop shadow
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = size.minDimension * 0.44f
-            drawCircle(
-                color = shadowColor,
-                radius = radius,
-                center = Offset(center.x, center.y + 3.dp.toPx())
-            )
-            drawCircle(
-                color = stickerBacking.copy(alpha = 0.94f),
-                radius = radius,
-                center = center
-            )
-        }
-        Text(
-            text = emoji,
-            fontSize = fontSize
+    val density = LocalDensity.current
+    val sizePx = with(density) { sizeDp.dp.toPx().roundToInt() }
+    val stickerBitmap = remember(emoji, sizePx, density.density, isDark) {
+        getOrCreateDieCutEmojiSticker(
+            emoji = emoji,
+            sizePx = sizePx,
+            density = density.density,
+            isDark = isDark
         )
     }
+
+    Image(
+        bitmap = stickerBitmap,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize()
+    )
 }
 
 @Composable
