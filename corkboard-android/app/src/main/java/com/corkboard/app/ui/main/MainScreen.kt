@@ -368,11 +368,11 @@ fun MainScreen(
                         }
                     }
 
-                    // Pull-down Stats Drawer Overlay revealed from top of Feed
+                    // Pull-down Stats Drawer Overlay revealed from behind Feed
                     androidx.compose.animation.AnimatedVisibility(
                         visible = isStatsDrawerOpen,
-                        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                        enter = fadeIn() + scaleIn(initialScale = 0.96f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.96f)
                     ) {
                         val statsDrawerPadding = PaddingValues(
                             start = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
