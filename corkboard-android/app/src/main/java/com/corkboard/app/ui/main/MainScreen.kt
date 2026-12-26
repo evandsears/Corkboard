@@ -615,6 +615,10 @@ private fun CorkboardBottomBar(
             .hazeEffect(state = hazeState, style = HazeMaterials.regular())
             .navigationBarsPadding()
     ) {
+        if (!isAdFree) {
+            AdBannerView(docked = true)
+        }
+
         NavigationBar(
             modifier = if (isShort) Modifier.height(52.dp) else Modifier,
             containerColor = Color.Transparent,
@@ -639,10 +643,6 @@ private fun CorkboardBottomBar(
                     colors = itemColors
                 )
             }
-        }
-
-        if (!isAdFree) {
-            AdBannerView(docked = true)
         }
     }
 }

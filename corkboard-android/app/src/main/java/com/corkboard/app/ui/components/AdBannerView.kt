@@ -89,7 +89,7 @@ fun AdBannerView(
             .fillMaxWidth()
             .then(
                 if (docked) {
-                    Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp)
+                    Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 0.dp)
                 } else {
                     Modifier.padding(top = 6.dp, bottom = 8.dp)
                 }
