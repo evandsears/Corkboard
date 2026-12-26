@@ -2,11 +2,18 @@ package com.corkboard.app.ui.main
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -32,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -51,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -138,6 +148,7 @@ fun MainScreen(
     val isRatePromptOpen by viewModel.isRatePromptOpen.collectAsStateWithLifecycle()
 
     var isStatsDrawerOpen by remember { mutableStateOf(false) }
+    var boardShuffleTrigger by remember { mutableIntStateOf(0) }
 
     // Show playful "What's New" walkthrough once on first launch of this update
     LaunchedEffect(Unit) {
@@ -181,6 +192,12 @@ fun MainScreen(
             CorkboardHaptics.fabClick(context, view)
             viewModel.editingEntry.value = null
             viewModel.isComposeOpen.value = true
+        }
+    }
+    val onShuffleBoard = remember(context, view) {
+        {
+            CorkboardHaptics.tabTick(context, view)
+            boardShuffleTrigger += 1
         }
     }
     val onEditEntry = remember(viewModel) {
@@ -261,22 +278,13 @@ fun MainScreen(
         },
         floatingActionButton = {
             if (!isTablet) {
-                FloatingActionButton(
-                    onClick = onOpenCompose,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(if (isShort) 14.dp else 20.dp),
-                    elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = if (isShort) 4.dp else 6.dp
-                    ),
-                    modifier = Modifier.size(if (isShort) 46.dp else 60.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Entry",
-                        modifier = Modifier.size(if (isShort) 22.dp else 28.dp)
-                    )
-                }
+                CorkboardMainFab(
+                    pagerState = pagerState,
+                    isStatsDrawerOpen = isStatsDrawerOpen,
+                    isShort = isShort,
+                    onOpenCompose = onOpenCompose,
+                    onShuffleBoard = onShuffleBoard
+                )
             }
         }
     ) { innerPadding ->
@@ -291,8 +299,10 @@ fun MainScreen(
             if (isTablet) {
                 CorkboardNavigationRail(
                     pagerState = pagerState,
+                    isStatsDrawerOpen = isStatsDrawerOpen,
                     hazeState = hazeState,
                     onOpenCompose = onOpenCompose,
+                    onShuffleBoard = onShuffleBoard,
                     onSelectTab = onSelectTab
                 )
 
@@ -347,7 +357,7 @@ fun MainScreen(
                                 isLoading = isLoadingEntries,
                                 onEntryClick = onGalleryEntryClick,
                                 customMoods = customMoods,
-                                contentPadding = innerPadding
+                                shuffleTrigger = boardShuffleTrigger
                             )
                         }
                     }
@@ -620,12 +630,77 @@ private fun CorkboardBottomBar(
     }
 }
 
+@Composable
+private fun CorkboardMainFab(
+    pagerState: PagerState,
+    isStatsDrawerOpen: Boolean,
+    isShort: Boolean,
+    onOpenCompose: () -> Unit,
+    onShuffleBoard: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isBoardMode by remember(pagerState, isStatsDrawerOpen) {
+        derivedStateOf { pagerState.targetPage == MainTab.BOARD.index && !isStatsDrawerOpen }
+    }
+    var shuffleSpinTarget by remember { mutableFloatStateOf(0f) }
+    val shuffleSpinDeg by animateFloatAsState(
+        targetValue = shuffleSpinTarget,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
+        label = "fabShuffleSpin"
+    )
+
+    FloatingActionButton(
+        onClick = {
+            if (isBoardMode) {
+                shuffleSpinTarget += 360f
+                onShuffleBoard()
+            } else {
+                onOpenCompose()
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = RoundedCornerShape(if (isShort) 14.dp else 20.dp),
+        elevation = FloatingActionButtonDefaults.elevation(
+            defaultElevation = if (isShort) 4.dp else 6.dp
+        ),
+        modifier = modifier.size(if (isShort) 46.dp else 60.dp)
+    ) {
+        AnimatedContent(
+            targetState = isBoardMode,
+            transitionSpec = {
+                (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith
+                    (fadeOut() + scaleOut(targetScale = 0.7f))
+            },
+            label = "mainFabIconMorph"
+        ) { boardMode ->
+            if (boardMode) {
+                Icon(
+                    imageVector = Icons.Outlined.Shuffle,
+                    contentDescription = "Shuffle Board",
+                    modifier = Modifier
+                        .size(if (isShort) 22.dp else 26.dp)
+                        .graphicsLayer { rotationZ = shuffleSpinDeg }
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Add Entry",
+                    modifier = Modifier.size(if (isShort) 22.dp else 28.dp)
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 private fun CorkboardNavigationRail(
     pagerState: PagerState,
+    isStatsDrawerOpen: Boolean,
     hazeState: HazeState,
     onOpenCompose: () -> Unit,
+    onShuffleBoard: () -> Unit,
     onSelectTab: (Int) -> Unit
 ) {
     val currentNavTab by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
@@ -644,20 +719,14 @@ private fun CorkboardNavigationRail(
         containerColor = Color.Transparent,
         header = {
             Spacer(modifier = Modifier.height(16.dp))
-            FloatingActionButton(
-                onClick = onOpenCompose,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+            CorkboardMainFab(
+                pagerState = pagerState,
+                isStatsDrawerOpen = isStatsDrawerOpen,
+                isShort = false,
+                onOpenCompose = onOpenCompose,
+                onShuffleBoard = onShuffleBoard,
                 modifier = Modifier.size(54.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Add Entry",
-                    modifier = Modifier.size(26.dp)
-                )
-            }
+            )
             Spacer(modifier = Modifier.height(20.dp))
         }
     ) {

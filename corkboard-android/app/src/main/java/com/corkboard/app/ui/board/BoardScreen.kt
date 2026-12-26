@@ -1,8 +1,5 @@
 package com.corkboard.app.ui.board
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,15 +12,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,7 +28,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,12 +50,9 @@ import androidx.compose.ui.unit.sp
 import com.corkboard.app.data.model.CustomMood
 import com.corkboard.app.data.model.Entry
 import com.corkboard.app.util.CorkboardHaptics
-import com.corkboard.app.util.rememberWindowAdaptiveInfo
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
 
@@ -78,13 +67,11 @@ fun BoardScreen(
     onEntryClick: (Entry) -> Unit,
     modifier: Modifier = Modifier,
     customMoods: ImmutableList<CustomMood> = persistentListOf(),
-    contentPadding: PaddingValues = PaddingValues(0.dp)
+    shuffleTrigger: Int = 0
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
-    val coroutineScope = rememberCoroutineScope()
-    val adaptiveInfo = rememberWindowAdaptiveInfo()
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val boardBgColor = if (isDark) Color(0xFF1A130F) else Color(0xFFEFE4D8)
@@ -159,15 +146,8 @@ fun BoardScreen(
 
     var shuffleSeed by remember { mutableIntStateOf(Random.nextInt(1_000_000)) }
     var shufflePhase by remember { mutableStateOf(ShuffleAnimPhase.IDLE) }
-    var shuffleSpinTarget by remember { mutableFloatStateOf(0f) }
     var shuffleCenterWorldX by remember { mutableFloatStateOf(0f) }
     var shuffleCenterWorldY by remember { mutableFloatStateOf(0f) }
-
-    val shuffleSpinDeg by animateFloatAsState(
-        targetValue = shuffleSpinTarget,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
-        label = "shuffleSpin"
-    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -183,6 +163,22 @@ fun BoardScreen(
                 hasCentered = true
                 camXDp = viewportWDp / 2f
                 camYDp = viewportHDp / 2f
+            }
+        }
+
+        // Run M3 Expressive 3-phase gather → re-seed → burst whenever the main FAB triggers shuffle
+        LaunchedEffect(shuffleTrigger) {
+            if (shuffleTrigger > 0 && shufflePhase == ShuffleAnimPhase.IDLE && entries.isNotEmpty()) {
+                shuffleCenterWorldX = (viewportWDp / 2f - camXDp) / scale
+                shuffleCenterWorldY = (viewportHDp / 2f - camYDp) / scale
+                shufflePhase = ShuffleAnimPhase.GATHER
+                delay(350)
+                shuffleSeed = Random.nextInt(1_000_000)
+                shufflePhase = ShuffleAnimPhase.BURST_PREP
+                delay(36)
+                shufflePhase = ShuffleAnimPhase.BURST
+                delay(620)
+                shufflePhase = ShuffleAnimPhase.IDLE
             }
         }
 
@@ -330,57 +326,6 @@ fun BoardScreen(
                         )
                     }
                 }
-            }
-        }
-
-        // Floating Shuffle Button (stacked cleanly above '+' Compose FAB on mobile, bottom-right on tablet)
-        val shuffleBottomPadding = if (adaptiveInfo.isTablet) {
-            24.dp
-        } else {
-            contentPadding.calculateBottomPadding() + (if (adaptiveInfo.isShortScreen) 64.dp else 76.dp)
-        }
-        val shuffleEndPadding = if (adaptiveInfo.isTablet) 24.dp else 22.dp
-
-        Surface(
-            onClick = {
-                if (shufflePhase != ShuffleAnimPhase.IDLE) return@Surface
-                CorkboardHaptics.tabTick(context, view)
-                shuffleSpinTarget += 360f
-                shuffleCenterWorldX = (viewportWDp / 2f - camXDp) / scale
-                shuffleCenterWorldY = (viewportHDp / 2f - camYDp) / scale
-                shufflePhase = ShuffleAnimPhase.GATHER
-
-                coroutineScope.launch {
-                    delay(350)
-                    shuffleSeed = Random.nextInt(1_000_000)
-                    shufflePhase = ShuffleAnimPhase.BURST_PREP
-                    delay(36)
-                    shufflePhase = ShuffleAnimPhase.BURST
-                    delay(620)
-                    shufflePhase = ShuffleAnimPhase.IDLE
-                }
-            },
-            shape = RoundedCornerShape(16.dp),
-            color = if (isDark) Color(0xD1241B16) else Color(0xDBFFF8F5),
-            border = BorderStroke(
-                1.dp,
-                if (isDark) Color(0x2EFFB59A) else Color(0x299C4114)
-            ),
-            shadowElevation = 3.dp,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = shuffleBottomPadding, end = shuffleEndPadding)
-                .size(46.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.Shuffle,
-                    contentDescription = "Shuffle Board",
-                    tint = if (isDark) Color(0xFFFFB59A) else Color(0xFF9C4114),
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer { rotationZ = shuffleSpinDeg }
-                )
             }
         }
     }
