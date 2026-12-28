@@ -1,11 +1,11 @@
-# Corkboard Test Build Progress (`experiment/sandbox`)
+# Corkboard Board Feature Reference (`v2.3.0`)
 
-**Branch:** `experiment/sandbox` (branched from baseline Corkboard `v2.2.2`, commit `c3303d2`)  
+**Status:** Complete & promoted to `main` (from `experiment/sandbox`, baseline `v2.2.2` / `c3303d2`)  
 **Goal:** Replace the `Random` tab with an infinite, tactile Material 3 Expressive **Corkboard** view across both Web (`Corkboard-main/`) and Android (`corkboard-android/`).
 
 ---
 
-## 1. Completed So Far
+## 1. Completed Implementation
 
 ### A. Side-by-Side Android Debug Build Setup
 Configured so the experimental build can be installed alongside the production Play Store app on the same device:
@@ -58,7 +58,7 @@ Committed across `6522366`, `1f2fae8`, `5d47008`, and `893614f`:
 ---
 
 ## 2. Deployment Note (Web)
-- Pushing to `experiment/sandbox` updates GitHub only; Web Firebase Hosting deploys manually via:
+- Web Firebase Hosting deploys manually from `main` via:
   ```bash
   cd Corkboard-main
   npm run deploy
@@ -68,20 +68,22 @@ Committed across `6522366`, `1f2fae8`, `5d47008`, and `893614f`:
   cd Corkboard-main
   npm run lint
   ```
+- **Intentional Web vs. Android Navigation Split:** Web retains the 4-tab navigation (`Home`, `Gallery`, `Board`, `Stats`) which suits desktop/web ergonomics, while Android uses the gesture-driven 3-tab + pull-down Stats layout.
 
 ---
 
 ## 3. Completed: Android Port & UX Enhancements (`corkboard-android/`)
 
-Implemented in native Jetpack Compose on `experiment/sandbox` and verified with `./gradlew :app:compileDebugKotlin`:
+Implemented in native Jetpack Compose and promoted to `main` (`versionCode = 20`, `versionName = "2.3.0"`):
 
 1. **Infinite Corkboard (`ui/board/`)**
    - **`BoardLayout.kt`**: Ported `hash2D`, `rand01`, `getEntryDistribution`, `estimateNoteHeight`, `getBoardCellSlot`, `getVisibleBoardSlots`, `getVisibleBoardDecorations`, and `getStickyNotePalette` using the finalized Web constants (`272×282dp` cells, `204dp` notes, `17/18/16dp` safe insets, `34–64dp` emojis, `48–62dp` squiggles, `24–30dp` pushpins, `8dp` clearance).
-   - **`BoardScreen.kt`**: Full-bleed Compose canvas with world-locked cork dot grain, smooth 1-finger pan + 2-finger pinch-to-zoom, tap-to-open `GalleryDetailCardDialog`, floating Shuffle FAB with `CorkboardHaptics`, and 3-phase gather → re-seed → burst shuffle animation.
-   - **`StickyNoteCard.kt` & `BoardDecorationItem.kt`**: Sticky note card with jagged washi tape `Path`, `104dp` Coil image + `maxLines = 3` (`maxLines = 4` text-only), dynamic text sizing, mood pill, relative timestamp, favorite heart, native emoji stickers (with glyph-fallback check), 5 Compose `Canvas` squiggles, and 2.5D glossy pushpins.
-2. **Centered 3-Tab Navigation & Pull-Down Stats (`ui/main/MainScreen.kt`, `ui/main/MainViewModel.kt`, `ui/feed/FeedScreen.kt`)**
-   - Simplified navigation to 3 centered tabs: **Gallery** (left), **Home** (center, default), **Board** (right), disabling horizontal tab-swipe while on `Board` or when the Stats drawer is open.
-   - Tucked **Stats** into a pull-down drawer at the top of the Feed (overscroll gesture with haptic detent + animated *"Pull down for Stats"* / *"Release for Stats ✨"* pill, plus tapping the hint or summary card), with a *"Back to Feed"* pull-up/tap handle and system Back support.
+   - **`BoardScreen.kt`**: Full-bleed Compose canvas with world-locked cork dot grain, smooth 1-finger pan + 2-finger pinch-to-zoom, tap-to-open `GalleryDetailCardDialog`, morphing main FAB into a Shuffle button on the Board tab with `CorkboardHaptics`, and 3-phase gather → re-seed → burst shuffle animation.
+   - **`StickyNoteCard.kt` & `BoardDecorationItem.kt`**: Sticky note card with jagged washi tape `Path`, `104dp` Coil image + `maxLines = 3` (`maxLines = 4` text-only), dynamic text sizing, mood pill, relative timestamp, favorite heart, native emoji stickers with true die-cut white sticker outline (and glyph-fallback check), 5 Compose `Canvas` squiggles, and 2.5D glossy pushpins.
+2. **Centered 3-Tab Navigation, Docked AdBanner & Pull-Down Stats (`ui/main/MainScreen.kt`, `ui/main/MainViewModel.kt`, `ui/feed/FeedScreen.kt`, `ui/components/AdBannerView.kt`)**
+   - Simplified navigation to 3 centered tabs: **Gallery** (left), **Home** (center, default), **Board** (right), disabling horizontal tab-swipe while on `Board` or when Stats is revealed.
+   - Docked `AdBanner` inside the frosted bottom navigation bar above the navigation icons.
+   - Tucked **Stats** behind a sliding Feed sheet: pulling down reveals the live `StatsScreen` directly underneath for a zero-cut transition, with crisp 3-stage pull-down and settle haptics, a *"Pull down for Stats"* hint directly below `SummaryStatsCard`, and system Back support.
 3. **Playful "What's New" Walkthrough (`ui/components/WhatsNewDialog.kt`)**
    - 3-slide interactive walkthrough auto-shown once on first launch of this update explaining the new 3-tab layout, pull-down Stats trick, and infinite Board controls.
    - Replayable anytime from **Settings → What's New Walkthrough**.
