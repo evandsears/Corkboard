@@ -11,8 +11,8 @@ android {
         applicationId = "com.evandsears.corkboard"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "2.2.2"
+        versionCode = 20
+        versionName = "2.3.0"
     }
 
     buildTypes {
