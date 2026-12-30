@@ -25,12 +25,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -155,18 +157,21 @@ fun GalleryDetailCardDialog(
     val moodInfo = remember(entry.mood, customMoods) { entry.getMoodInfo(customMoods) }
     val shortDateText = remember(entry.createdAt) { formatShortDate(entry.createdAt?.toDate()) }
     val relativeTimeText = remember(entry.createdAt) { formatRelativeTime(entry.createdAt?.toDate()) }
-    val imageRequest = remember(entry.image, context) { ImageUtils.buildImageRequest(context, entry.image) }
+    val hasPhoto = !entry.image.isNullOrBlank()
+    val imageRequest = remember(entry.image, hasPhoto, context) {
+        if (hasPhoto) ImageUtils.buildImageRequest(context, entry.image) else null
+    }
 
     val isFav = entry.favorite == true
     val contentText = entry.content?.trim().orEmpty()
     val isLongPost = contentText.length > 220
 
     // Non-blocking cached aspect ratio; computed off-main-thread if not yet cached
-    var imageAspectRatio by remember(entry.image) {
-        mutableStateOf(ImageUtils.getCachedAspectRatio(entry.image))
+    var imageAspectRatio by remember(entry.image, hasPhoto) {
+        mutableStateOf(if (hasPhoto) ImageUtils.getCachedAspectRatio(entry.image) else null)
     }
-    LaunchedEffect(entry.image) {
-        if (imageAspectRatio == null && ImageUtils.isBase64DataUrl(entry.image)) {
+    LaunchedEffect(entry.image, hasPhoto) {
+        if (hasPhoto && imageAspectRatio == null && ImageUtils.isBase64DataUrl(entry.image)) {
             val computed = withContext(Dispatchers.Default) {
                 ImageUtils.computeAspectRatio(entry.image)
             }
@@ -271,7 +276,7 @@ fun GalleryDetailCardDialog(
         val footerCascadePx = with(density) { 14.dp.toPx() }
 
         // Outer Scrim drawn via drawBehind to avoid recomposing on every drag/animation frame
-        Box(
+        BoxWithConstraints(
             modifier = modifier
                 .fillMaxSize()
                 .drawBehind {
@@ -290,14 +295,23 @@ fun GalleryDetailCardDialog(
                 .padding(horizontal = 16.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
+            val maxDialogHeight = maxHeight * 0.92f
             val cardBorderColor = moodInfo?.chartColor?.copy(alpha = 0.45f) ?: SoftCardBorder
             val cardBorderWidth = if (moodInfo != null) 1.5.dp else 1.dp
+
+            val cardHeightModifier = if (hasPhoto) {
+                Modifier.fillMaxHeight(0.92f)
+            } else {
+                Modifier
+                    .wrapContentHeight()
+                    .heightIn(max = maxDialogHeight)
+            }
 
             Card(
                 modifier = Modifier
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()
-                    .fillMaxHeight(0.92f)
+                    .then(cardHeightModifier)
                     .graphicsLayer {
                         val p = containerProgress.value
                         val currentDragY = dragOffsetY.value
@@ -353,92 +367,128 @@ fun GalleryDetailCardDialog(
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                 border = BorderStroke(cardBorderWidth, cardBorderColor)
             ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(
+                    modifier = if (hasPhoto) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
+                ) {
                     val cardWidth = maxWidth
                     val cardHeight = maxHeight
 
-                    val maxHeroHeight = cardHeight * 0.55f
-                    val minHeroHeight = 140.dp
-
-                    val effectiveRatio = (imageAspectRatio ?: 1.0f).coerceAtLeast(0.3f)
-                    val naturalImageHeight = cardWidth / effectiveRatio
-                    val targetHeroHeight = naturalImageHeight.coerceIn(minHeroHeight, maxHeroHeight)
-
-                    val animatedHeroHeight by animateDpAsState(
-                        targetValue = targetHeroHeight,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "HeroImageHeight"
-                    )
-
                     Column(
-                        modifier = Modifier.fillMaxSize()
+                        modifier = if (hasPhoto) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
                     ) {
-                        // 1. Top Hero Media Section
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(animatedHeroHeight)
-                                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                        ) {
-                            AsyncImage(
-                                model = imageRequest,
-                                contentDescription = "Expanded memory photo",
-                                contentScale = ContentScale.Crop,
-                                onSuccess = { state ->
-                                    val size = state.painter.intrinsicSize
-                                    if (size.width > 0 && size.height > 0) {
-                                        val ratio = size.width / size.height
-                                        ImageUtils.cacheAspectRatio(entry.image, ratio)
-                                        imageAspectRatio = ratio
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
+                        // 1. Top Hero Media Section (photo posts) OR Compact Header Bar (text-only posts)
+                        if (hasPhoto) {
+                            val maxHeroHeight = cardHeight * 0.55f
+                            val minHeroHeight = 140.dp
+
+                            val effectiveRatio = (imageAspectRatio ?: 1.0f).coerceAtLeast(0.3f)
+                            val naturalImageHeight = cardWidth / effectiveRatio
+                            val targetHeroHeight = naturalImageHeight.coerceIn(minHeroHeight, maxHeroHeight)
+
+                            val animatedHeroHeight by animateDpAsState(
+                                targetValue = targetHeroHeight,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "HeroImageHeight"
                             )
 
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(72.dp)
-                                    .align(Alignment.TopCenter)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.Black.copy(alpha = 0.45f),
-                                                Color.Transparent
+                                    .height(animatedHeroHeight)
+                                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                            ) {
+                                AsyncImage(
+                                    model = imageRequest,
+                                    contentDescription = "Expanded memory photo",
+                                    contentScale = ContentScale.Crop,
+                                    onSuccess = { state ->
+                                        val size = state.painter.intrinsicSize
+                                        if (size.width > 0 && size.height > 0) {
+                                            val ratio = size.width / size.height
+                                            ImageUtils.cacheAspectRatio(entry.image, ratio)
+                                            imageAspectRatio = ratio
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(72.dp)
+                                        .align(Alignment.TopCenter)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.Black.copy(alpha = 0.45f),
+                                                    Color.Transparent
+                                                )
                                             )
                                         )
-                                    )
-                            )
+                                )
 
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 10.dp)
+                                        .width(38.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(Color.White.copy(alpha = 0.8f))
+                                )
+
+                                IconButton(
+                                    onClick = {
+                                        CorkboardHaptics.tabTick(context, view)
+                                        triggerDismiss()
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close card",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+                        } else {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 10.dp)
-                                    .width(38.dp)
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(Color.White.copy(alpha = 0.8f))
-                            )
-
-                            IconButton(
-                                onClick = {
-                                    CorkboardHaptics.tabTick(context, view)
-                                    triggerDismiss()
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(8.dp)
-                                    .size(44.dp)
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, start = 16.dp, end = 8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close card",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .width(38.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f))
                                 )
+
+                                IconButton(
+                                    onClick = {
+                                        CorkboardHaptics.tabTick(context, view)
+                                        triggerDismiss()
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close card",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -446,14 +496,24 @@ fun GalleryDetailCardDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = true)
+                                .then(
+                                    if (hasPhoto) {
+                                        Modifier.weight(1f, fill = true)
+                                    } else {
+                                        Modifier.weight(1f, fill = false)
+                                    }
+                                )
                                 .graphicsLayer {
                                     val cp = contentProgress.value
                                     alpha = cp.coerceIn(0f, 1f)
                                     translationY = (1f - cp) * contentCascadePx
                                 }
-                                .padding(horizontal = 22.dp, vertical = 14.dp),
-                            contentAlignment = if (isLongPost) Alignment.TopStart else Alignment.CenterStart
+                                .padding(
+                                    horizontal = 22.dp,
+                                    vertical = if (hasPhoto) 14.dp else 8.dp
+                                )
+                                .padding(bottom = if (hasPhoto) 0.dp else 10.dp),
+                            contentAlignment = if (hasPhoto && !isLongPost) Alignment.CenterStart else Alignment.TopStart
                         ) {
                             if (contentText.isNotBlank()) {
                                 val typo = remember(contentText.length) {
@@ -469,7 +529,7 @@ fun GalleryDetailCardDialog(
                                         letterSpacing = typo.letterSpacing
                                     ),
                                     color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = if (isLongPost) {
+                                    modifier = if (!hasPhoto || isLongPost) {
                                         Modifier.verticalScroll(rememberScrollState())
                                     } else {
                                         Modifier

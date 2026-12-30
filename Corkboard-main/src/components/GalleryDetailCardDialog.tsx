@@ -88,8 +88,8 @@ export function GalleryDetailCardDialog({
               !moodInfo && 'border border-md-sys-color-surface-variant/60'
             )}
           >
-            {/* 1. Hero Image with Frameless Close Button */}
-            {entry.image && (
+            {/* 1. Hero Image (photo posts) OR Compact Header Bar (text-only posts) */}
+            {entry.image ? (
               <div className="relative w-full bg-black/10 shrink-0 overflow-hidden">
                 <img
                   src={entry.image}
@@ -107,6 +107,18 @@ export function GalleryDetailCardDialog({
                   <X size={24} />
                 </button>
               </div>
+            ) : (
+              <div className="relative flex items-center justify-end px-3 pt-3 pb-0 shrink-0">
+                <div className="absolute left-1/2 -translate-x-1/2 top-3 w-9 h-1 rounded-full bg-md-sys-color-on-surface-variant/25" />
+                <button
+                  type="button"
+                  onClick={onDismiss}
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-md-sys-color-on-surface-variant hover:bg-md-sys-color-surface-variant/30 transition-colors cursor-pointer"
+                  aria-label="Close card"
+                >
+                  <X size={20} />
+                </button>
+              </div>
             )}
 
             {/* 2. Middle Post Content with Dynamic Typography */}
@@ -114,7 +126,10 @@ export function GalleryDetailCardDialog({
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.08, duration: 0.25 }}
-              className="flex-1 overflow-y-auto px-6 py-5"
+              className={cn(
+                'overflow-y-auto px-6',
+                entry.image ? 'flex-1 py-5' : 'pt-2 pb-6'
+              )}
             >
               {contentText.length > 0 ? (
                 <p
