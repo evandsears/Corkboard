@@ -241,13 +241,13 @@ export function getVisibleBoardDecorations(
   // - Horizontal: ±2.8° card tilt + drop shadow
   // - Top: 10px washi tape overhang + tilt
   // - Bottom: multiline / font-scale height variance + tilt + drop shadow
-  const NOTE_PAD_X = 10;
-  const NOTE_PAD_TOP = 16;
-  const NOTE_PAD_BOTTOM = 24;
+  const NOTE_PAD_X = 6;
+  const NOTE_PAD_TOP = 12;
+  const NOTE_PAD_BOTTOM = 16;
 
   // Visual margin around each decoration (die-cut vinyl outline + cast shadow + breathing room)
-  const DEC_NOTE_CLEARANCE = 14;
-  const DEC_DEC_CLEARANCE = 10;
+  const DEC_NOTE_CLEARANCE = 8;
+  const DEC_DEC_CLEARANCE = 8;
 
   const decorations: BoardDecorationSlot[] = [];
   const placedBounds: Array<[number, number, number, number]> = [];
@@ -255,9 +255,9 @@ export function getVisibleBoardDecorations(
   for (const slot of slots) {
     const { gx, gy } = slot;
 
-    // Keep the board airy while allowing larger decorations to find open pockets
+    // Keep the board lively while allowing larger decorations to find open pockets
     const spawnRoll = rand01(gx, gy, shuffleSeed, 11);
-    if (spawnRoll > 0.56) continue;
+    if (spawnRoll > 0.68) continue;
 
     // Balanced mix: ~48% Android emojis, ~34% squiggles, ~18% pushpins
     const kindRoll = rand01(gx, gy, shuffleSeed, 12);
@@ -296,12 +296,19 @@ export function getVisibleBoardDecorations(
         ? (rand01(gx, gy, shuffleSeed, 19) - 0.5) * 24
         : (rand01(gx, gy, shuffleSeed, 19) - 0.5) * 32;
 
-    // Exact rotated axis-aligned bounding box for collision testing
-    const rad = Math.abs(rot) * (Math.PI / 180);
-    const cosA = Math.cos(rad);
-    const sinA = Math.sin(rad);
-    const rotHalfW = (w * cosA + h * sinA) / 2;
-    const rotHalfH = (w * sinA + h * cosA) / 2;
+    // Exact rotated bounding box (circular extent for emojis/pushpins, rotated AABB for squiggles)
+    let rotHalfW: number;
+    let rotHalfH: number;
+    if (kind === 'squiggle') {
+      const rad = Math.abs(rot) * (Math.PI / 180);
+      const cosA = Math.cos(rad);
+      const sinA = Math.sin(rad);
+      rotHalfW = (w * cosA + h * sinA) / 2;
+      rotHalfH = (w * sinA + h * cosA) / 2;
+    } else {
+      rotHalfW = w * 0.5;
+      rotHalfH = h * 0.5;
+    }
 
     const rowStagger = Math.abs(gy) % 2 === 1 ? CELL_W * 0.48 : 0;
     const cellLeft = gx * CELL_W + rowStagger;

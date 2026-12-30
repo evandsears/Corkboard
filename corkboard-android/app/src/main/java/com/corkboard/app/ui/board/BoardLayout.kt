@@ -267,13 +267,13 @@ fun getVisibleBoardDecorations(
     // - Horizontal: ±2.8° card tilt + drop shadow
     // - Top: 10dp washi tape overhang + tilt
     // - Bottom: multiline / font-scale height variance + tilt + drop shadow
-    val notePadX = 10f
-    val notePadTop = 16f
-    val notePadBottom = 24f
+    val notePadX = 6f
+    val notePadTop = 12f
+    val notePadBottom = 16f
 
     // Visual margin around each decoration (die-cut vinyl outline + cast shadow + breathing room)
-    val decNoteClearance = 14f
-    val decDecClearance = 10f
+    val decNoteClearance = 8f
+    val decDecClearance = 8f
 
     val decorations = ArrayList<BoardDecorationSlot>()
     val placedBounds = ArrayList<FloatArray>() // [left, top, right, bottom] of rotated AABBs
@@ -283,7 +283,7 @@ fun getVisibleBoardDecorations(
         val gy = slot.gy
 
         val spawnRoll = rand01(gx, gy, shuffleSeed, 11)
-        if (spawnRoll > 0.56f) continue
+        if (spawnRoll > 0.68f) continue
 
         val kindRoll = rand01(gx, gy, shuffleSeed, 12)
         val kind: BoardDecorationKind
@@ -322,12 +322,19 @@ fun getVisibleBoardDecorations(
             (rand01(gx, gy, shuffleSeed, 19) - 0.5f) * 32f
         }
 
-        // Exact rotated axis-aligned bounding box for collision testing
-        val rad = abs(rot) * (PI / 180.0)
-        val cosA = cos(rad).toFloat()
-        val sinA = sin(rad).toFloat()
-        val rotHalfW = (w * cosA + h * sinA) / 2f
-        val rotHalfH = (w * sinA + h * cosA) / 2f
+        // Exact rotated bounding box (circular extent for emojis/pushpins, rotated AABB for squiggles)
+        val rotHalfW: Float
+        val rotHalfH: Float
+        if (kind == BoardDecorationKind.SQUIGGLE) {
+            val rad = abs(rot) * (PI / 180.0)
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            rotHalfW = (w * cosA + h * sinA) / 2f
+            rotHalfH = (w * sinA + h * cosA) / 2f
+        } else {
+            rotHalfW = w * 0.5f
+            rotHalfH = h * 0.5f
+        }
 
         val rowStagger = if (abs(gy) % 2 == 1) CELL_W * 0.48f else 0f
         val cellLeft = gx * CELL_W + rowStagger
