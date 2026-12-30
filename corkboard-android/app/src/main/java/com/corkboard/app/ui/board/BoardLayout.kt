@@ -5,22 +5,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.corkboard.app.data.model.Entry
 import com.corkboard.app.data.model.MoodInfo
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
-const val CELL_W = 272f
-const val CELL_H = 282f
+const val CELL_W = 304f
+const val CELL_H = 308f
 const val NOTE_W = 204f
 
 // Minimum visual breathing room between adjacent cards (accounts for washi tape overhang & ±2.8° tilt)
-private const val CELL_INSET_X = 17f      // >= 34dp card-to-card horizontally
-private const val CELL_INSET_TOP = 18f    // 10dp washi tape + 8dp top margin
-private const val CELL_INSET_BOTTOM = 16f // >= 24dp to next card's washi tape
+private const val CELL_INSET_X = 20f      // >= 40dp card-to-card horizontally
+private const val CELL_INSET_TOP = 20f    // 10dp washi tape + 10dp top margin
+private const val CELL_INSET_BOTTOM = 18f // >= 28dp to next card's washi tape
 
 enum class ShuffleAnimPhase {
     IDLE,
@@ -248,8 +251,11 @@ fun getVisibleBoardSlots(
 }
 
 /**
- * Generates sparse, organically scattered corkboard decorations (emoji stickers,
+ * Generates organically scattered corkboard decorations (emoji stickers,
  * app-palette squiggles, and 2.5D pushpins) tucked into open breathing room between notes.
+ * Enforces strict rotated bounding-box collision checks against conservative note bounds
+ * (including washi tape overhang, tilt, and text wrapping variance) and other decorations
+ * so posts never overlap emojis or shapes.
  */
 fun getVisibleBoardDecorations(
     slots: List<BoardCellSlot>,
@@ -257,15 +263,27 @@ fun getVisibleBoardDecorations(
 ): List<BoardDecorationSlot> {
     if (slots.isEmpty()) return emptyList()
 
-    val clearance = 8f
+    // Conservative safety margins around each note card:
+    // - Horizontal: ±2.8° card tilt + drop shadow
+    // - Top: 10dp washi tape overhang + tilt
+    // - Bottom: multiline / font-scale height variance + tilt + drop shadow
+    val notePadX = 10f
+    val notePadTop = 16f
+    val notePadBottom = 24f
+
+    // Visual margin around each decoration (die-cut vinyl outline + cast shadow + breathing room)
+    val decNoteClearance = 14f
+    val decDecClearance = 10f
+
     val decorations = ArrayList<BoardDecorationSlot>()
+    val placedBounds = ArrayList<FloatArray>() // [left, top, right, bottom] of rotated AABBs
 
     for (slot in slots) {
         val gx = slot.gx
         val gy = slot.gy
 
         val spawnRoll = rand01(gx, gy, shuffleSeed, 11)
-        if (spawnRoll > 0.46f) continue
+        if (spawnRoll > 0.56f) continue
 
         val kindRoll = rand01(gx, gy, shuffleSeed, 12)
         val kind: BoardDecorationKind
@@ -273,93 +291,136 @@ fun getVisibleBoardDecorations(
         val h: Float
 
         when {
-            kindRoll < 0.46f -> {
+            kindRoll < 0.48f -> {
                 kind = BoardDecorationKind.EMOJI
                 val tierRoll = rand01(gx, gy, shuffleSeed, 13)
                 val jitter = rand01(gx, gy, shuffleSeed, 23)
                 val size = when {
-                    tierRoll < 0.35f -> (34f + jitter * 6f).roundToInt().toFloat()
-                    tierRoll < 0.75f -> (44f + jitter * 8f).roundToInt().toFloat()
-                    else -> (56f + jitter * 8f).roundToInt().toFloat()
+                    tierRoll < 0.35f -> (48f + jitter * 8f).roundToInt().toFloat()   // 48-56dp
+                    tierRoll < 0.75f -> (60f + jitter * 10f).roundToInt().toFloat()  // 60-70dp
+                    else -> (74f + jitter * 10f).roundToInt().toFloat()              // 74-84dp
                 }
                 w = size
                 h = size
             }
             kindRoll < 0.82f -> {
                 kind = BoardDecorationKind.SQUIGGLE
-                w = (48f + rand01(gx, gy, shuffleSeed, 13) * 14f).roundToInt().toFloat()
+                w = (68f + rand01(gx, gy, shuffleSeed, 13) * 20f).roundToInt().toFloat() // 68-88dp
                 h = (w * 0.65f).roundToInt().toFloat()
             }
             else -> {
                 kind = BoardDecorationKind.PUSHPIN
-                val size = (24f + rand01(gx, gy, shuffleSeed, 13) * 6f).roundToInt().toFloat()
+                val size = (36f + rand01(gx, gy, shuffleSeed, 13) * 8f).roundToInt().toFloat() // 36-44dp
                 w = size
                 h = size
             }
         }
-
-        val rowStagger = if (abs(gy) % 2 == 1) CELL_W * 0.48f else 0f
-        val cellLeft = gx * CELL_W + rowStagger
-        val cellTop = gy * CELL_H
-
-        val rightSpace = cellLeft + CELL_W - (slot.x + slot.w)
-        val bottomSpace = cellTop + CELL_H - (slot.y + slot.h)
-
-        val rightPocket = Pair(
-            slot.x + slot.w + max(24f, rightSpace * 0.6f) + (rand01(gx, gy, shuffleSeed, 15) - 0.5f) * 12f,
-            slot.y + slot.h * (0.25f + rand01(gx, gy, shuffleSeed, 16) * 0.55f)
-        )
-        val bottomPocket = Pair(
-            slot.x + slot.w * (0.18f + rand01(gx, gy, shuffleSeed, 17) * 0.68f),
-            slot.y + slot.h + max(26f, bottomSpace * 0.55f) + (rand01(gx, gy, shuffleSeed, 18) - 0.5f) * 12f
-        )
-        val cornerPocket = Pair(
-            slot.x + slot.w + max(20f, rightSpace * 0.5f) + (rand01(gx, gy, shuffleSeed, 24) - 0.5f) * 10f,
-            slot.y + slot.h + max(20f, bottomSpace * 0.45f) + (rand01(gx, gy, shuffleSeed, 25) - 0.5f) * 10f
-        )
-
-        val preferRight = rand01(gx, gy, shuffleSeed, 14) < 0.45f
-        val candidates = if (preferRight) {
-            listOf(rightPocket, bottomPocket, cornerPocket)
-        } else {
-            listOf(bottomPocket, rightPocket, cornerPocket)
-        }
-
-        var placedX = 0f
-        var placedY = 0f
-        var didPlace = false
-
-        for ((cx, cy) in candidates) {
-            val x = (cx - w / 2f).roundToInt().toFloat()
-            val y = (cy - h / 2f).roundToInt().toFloat()
-
-            var overlaps = false
-            for (other in slots) {
-                if (
-                    x < other.x + other.w + clearance &&
-                    x + w > other.x - clearance &&
-                    y < other.y + other.h + clearance &&
-                    y + h > other.y - clearance
-                ) {
-                    overlaps = true
-                    break
-                }
-            }
-            if (!overlaps) {
-                placedX = x
-                placedY = y
-                didPlace = true
-                break
-            }
-        }
-
-        if (!didPlace) continue
 
         val rot = if (kind == BoardDecorationKind.PUSHPIN) {
             (rand01(gx, gy, shuffleSeed, 19) - 0.5f) * 24f
         } else {
             (rand01(gx, gy, shuffleSeed, 19) - 0.5f) * 32f
         }
+
+        // Exact rotated axis-aligned bounding box for collision testing
+        val rad = abs(rot) * (PI / 180.0)
+        val cosA = cos(rad).toFloat()
+        val sinA = sin(rad).toFloat()
+        val rotHalfW = (w * cosA + h * sinA) / 2f
+        val rotHalfH = (w * sinA + h * cosA) / 2f
+
+        val rowStagger = if (abs(gy) % 2 == 1) CELL_W * 0.48f else 0f
+        val cellLeft = gx * CELL_W + rowStagger
+        val cellTop = gy * CELL_H
+
+        val leftSpace = slot.x - cellLeft
+        val rightSpace = cellLeft + CELL_W - (slot.x + slot.w)
+        val topSpace = slot.y - cellTop
+        val bottomSpace = cellTop + CELL_H - (slot.y + slot.h)
+
+        val rightPocket = Pair(
+            slot.x + slot.w + max(rotHalfW + decNoteClearance + notePadX, rightSpace * 0.55f) + (rand01(gx, gy, shuffleSeed, 15) - 0.5f) * 14f,
+            slot.y + slot.h * (0.20f + rand01(gx, gy, shuffleSeed, 16) * 0.60f)
+        )
+        val bottomPocket = Pair(
+            slot.x + slot.w * (0.15f + rand01(gx, gy, shuffleSeed, 17) * 0.70f),
+            slot.y + slot.h + max(rotHalfH + decNoteClearance + notePadBottom, bottomSpace * 0.55f) + (rand01(gx, gy, shuffleSeed, 18) - 0.5f) * 14f
+        )
+        val cornerRightPocket = Pair(
+            slot.x + slot.w + max(rotHalfW + decNoteClearance + 4f, rightSpace * 0.5f) + (rand01(gx, gy, shuffleSeed, 24) - 0.5f) * 10f,
+            slot.y + slot.h + max(rotHalfH + decNoteClearance + 8f, bottomSpace * 0.48f) + (rand01(gx, gy, shuffleSeed, 25) - 0.5f) * 10f
+        )
+        val leftPocket = Pair(
+            slot.x - max(rotHalfW + decNoteClearance + notePadX, leftSpace * 0.55f) + (rand01(gx, gy, shuffleSeed, 26) - 0.5f) * 12f,
+            slot.y + slot.h * (0.20f + rand01(gx, gy, shuffleSeed, 27) * 0.60f)
+        )
+        val topPocket = Pair(
+            slot.x + slot.w * (0.15f + rand01(gx, gy, shuffleSeed, 28) * 0.70f),
+            slot.y - max(rotHalfH + decNoteClearance + notePadTop, topSpace * 0.55f) + (rand01(gx, gy, shuffleSeed, 29) - 0.5f) * 12f
+        )
+        val cornerLeftPocket = Pair(
+            slot.x - max(rotHalfW + decNoteClearance + 4f, leftSpace * 0.5f),
+            slot.y + slot.h + max(rotHalfH + decNoteClearance + 8f, bottomSpace * 0.48f)
+        )
+
+        val preferRight = rand01(gx, gy, shuffleSeed, 14) < 0.48f
+        val candidates = if (preferRight) {
+            listOf(rightPocket, bottomPocket, cornerRightPocket, leftPocket, topPocket, cornerLeftPocket)
+        } else {
+            listOf(bottomPocket, rightPocket, cornerRightPocket, topPocket, leftPocket, cornerLeftPocket)
+        }
+
+        var placedX = 0f
+        var placedY = 0f
+        var placedBox: FloatArray? = null
+
+        for ((cx, cy) in candidates) {
+            val decLeft = cx - rotHalfW - decNoteClearance
+            val decRight = cx + rotHalfW + decNoteClearance
+            val decTop = cy - rotHalfH - decNoteClearance
+            val decBottom = cy + rotHalfH + decNoteClearance
+
+            var overlaps = false
+            for (other in slots) {
+                if (
+                    decLeft < other.x + other.w + notePadX &&
+                    decRight > other.x - notePadX &&
+                    decTop < other.y + other.h + notePadBottom &&
+                    decBottom > other.y - notePadTop
+                ) {
+                    overlaps = true
+                    break
+                }
+            }
+            if (overlaps) continue
+
+            // Also ensure decorations never overlap each other
+            val rawLeft = cx - rotHalfW
+            val rawRight = cx + rotHalfW
+            val rawTop = cy - rotHalfH
+            val rawBottom = cy + rotHalfH
+            for (prev in placedBounds) {
+                if (
+                    rawLeft < prev[2] + decDecClearance &&
+                    rawRight > prev[0] - decDecClearance &&
+                    rawTop < prev[3] + decDecClearance &&
+                    rawBottom > prev[1] - decDecClearance
+                ) {
+                    overlaps = true
+                    break
+                }
+            }
+
+            if (!overlaps) {
+                placedX = (cx - w / 2f).roundToInt().toFloat()
+                placedY = (cy - h / 2f).roundToInt().toFloat()
+                placedBox = floatArrayOf(rawLeft, rawTop, rawRight, rawBottom)
+                break
+            }
+        }
+
+        if (placedBox == null) continue
+        placedBounds.add(placedBox)
 
         decorations.add(
             BoardDecorationSlot(

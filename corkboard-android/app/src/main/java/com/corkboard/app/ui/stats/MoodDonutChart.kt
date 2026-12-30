@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,7 +135,8 @@ private fun computeDonutGeometry(
 fun MoodDonutChart(
     moodCounts: ImmutableMap<String, Int>,
     customMoods: ImmutableList<CustomMood> = persistentListOf(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animateEntrance: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -224,8 +226,12 @@ fun MoodDonutChart(
         displaySlices.firstOrNull { it.mood.value == selectedSliceKey }
     }
 
-    val animationProgress = remember { Animatable(0f) }
-    LaunchedEffect(moodCounts) {
+    val animationProgress = remember { Animatable(if (animateEntrance) 0f else 1f) }
+    LaunchedEffect(moodCounts, animateEntrance) {
+        if (!animateEntrance) {
+            animationProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
         animationProgress.snapTo(0f)
         animationProgress.animateTo(
             targetValue = 1f,
@@ -611,7 +617,9 @@ private fun AnimatedTotalCount(
     progressProvider: () -> Float,
     isShort: Boolean
 ) {
-    val displayed = (totalCount * progressProvider()).toInt().coerceIn(1, totalCount)
+    val displayed by remember(totalCount, progressProvider) {
+        derivedStateOf { (totalCount * progressProvider()).toInt().coerceIn(1, totalCount) }
+    }
     Text(
         text = displayed.toString(),
         style = MaterialTheme.typography.headlineLarge.copy(

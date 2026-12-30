@@ -1,7 +1,7 @@
 package com.corkboard.app.ui.feed
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,26 +47,30 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Velocity
-import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.delay
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.corkboard.app.data.model.CustomMood
@@ -75,14 +78,24 @@ import com.corkboard.app.data.model.Entry
 import com.corkboard.app.data.model.Mood
 import com.corkboard.app.data.model.MoodUtils
 import com.corkboard.app.theme.RacingSansOneFontFamily
-import com.corkboard.app.ui.components.AdBannerView
 import com.corkboard.app.ui.components.NativeAdCard
 import com.corkboard.app.ui.components.SkeletonEntryCard
 import com.corkboard.app.ui.components.SwoopInContainer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import com.corkboard.app.util.CorkboardHaptics
 import com.corkboard.app.util.rememberWindowAdaptiveInfo
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val SHEET_SPRING_SPEC = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow
+)
+
+private val DETACHED_SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +120,7 @@ fun FeedScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
     val adaptiveInfo = rememberWindowAdaptiveInfo()
     val isShort = adaptiveInfo.isShortScreen
 
@@ -139,9 +153,9 @@ fun FeedScreen(
     // Interleave native card ads every 5 entries if user is not ad-free
     val feedListItems = remember(filteredEntries, isAdFree) {
         if (isAdFree) {
-            filteredEntries.map { FeedListItem.EntryItem(it) }
+            filteredEntries.map { FeedListItem.EntryItem(it) }.toImmutableList()
         } else {
-            val items = mutableListOf<FeedListItem>()
+            val items = ArrayList<FeedListItem>(filteredEntries.size + filteredEntries.size / 5)
             val adInterval = 5
             filteredEntries.forEachIndexed { index, entry ->
                 items.add(FeedListItem.EntryItem(entry))
@@ -151,16 +165,18 @@ fun FeedScreen(
                     items.add(FeedListItem.AdItem("ad_$adNumber"))
                 }
             }
-            items
+            items.toImmutableList()
         }
     }
 
     val (totalPosts, totalPhotos, totalMoods) = remember(entries) {
-        Triple(
-            entries.size,
-            entries.count { !it.image.isNullOrBlank() },
-            entries.mapNotNull { it.mood }.distinct().size
-        )
+        var photos = 0
+        val distinctMoods = HashSet<String>()
+        for (entry in entries) {
+            if (!entry.image.isNullOrBlank()) photos++
+            entry.mood?.let { distinctMoods.add(it) }
+        }
+        Triple(entries.size, photos, distinctMoods.size)
     }
 
     val activeFiltersCount = (if (selectedMoodFilter != null) 1 else 0) +
@@ -169,21 +185,49 @@ fun FeedScreen(
 
     val pullThresholdPx = with(density) { 104.dp.toPx() }
     val maxPullPx = with(density) { 260.dp.toPx() }
-    var rawPullPx by remember { mutableFloatStateOf(0f) }
-    var crossedMidpoint by remember { mutableStateOf(false) }
-    var crossedThreshold by remember { mutableStateOf(false) }
+    val detachedShadowPx = with(density) { 14.dp.toPx() }
+    val backgroundColor = MaterialTheme.colorScheme.background
 
-    val pullStatsNestedScroll = remember(listState, pullThresholdPx, maxPullPx, onOpenStats) {
+    var containerHeightPx by remember { mutableFloatStateOf(0f) }
+    val sheetOffsetAnim = remember { Animatable(0f) }
+    val latestIsStatsOpen by rememberUpdatedState(isStatsOpen)
+    val latestOnOpenStats by rememberUpdatedState(onOpenStats)
+
+    // Animate feed sheet open/closed smoothly without causing per-frame recompositions
+    LaunchedEffect(isStatsOpen, containerHeightPx) {
+        if (containerHeightPx <= 0f) return@LaunchedEffect
+        val target = if (isStatsOpen) containerHeightPx else 0f
+        if (sheetOffsetAnim.value != target) {
+            sheetOffsetAnim.animateTo(
+                targetValue = target,
+                animationSpec = SHEET_SPRING_SPEC
+            )
+        }
+    }
+
+    // Track haptic thresholds as plain variables (no Compose state / zero recompositions)
+    val pullState = remember {
+        object {
+            var crossedMidpoint = false
+            var crossedThreshold = false
+        }
+    }
+
+    val pullStatsNestedScroll = remember(listState, pullThresholdPx, maxPullPx, coroutineScope, context, view) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && rawPullPx > 0f && available.y < 0f) {
-                    val consumedY = available.y.coerceAtLeast(-rawPullPx)
-                    rawPullPx = (rawPullPx + consumedY).coerceAtLeast(0f)
-                    if (rawPullPx < pullThresholdPx) {
-                        crossedThreshold = false
+                val currentPull = sheetOffsetAnim.value
+                if (!latestIsStatsOpen && source == NestedScrollSource.UserInput && currentPull > 0f && available.y < 0f) {
+                    val consumedY = available.y.coerceAtLeast(-currentPull)
+                    val nextPull = (currentPull + consumedY).coerceAtLeast(0f)
+                    if (nextPull < pullThresholdPx) {
+                        pullState.crossedThreshold = false
                     }
-                    if (rawPullPx < pullThresholdPx * 0.45f) {
-                        crossedMidpoint = false
+                    if (nextPull < pullThresholdPx * 0.45f) {
+                        pullState.crossedMidpoint = false
+                    }
+                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        sheetOffsetAnim.snapTo(nextPull)
                     }
                     return Offset(0f, consumedY)
                 }
@@ -196,103 +240,118 @@ fun FeedScreen(
                 source: NestedScrollSource
             ): Offset {
                 val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                if (source == NestedScrollSource.UserInput && atTop && available.y > 0f) {
-                    val nextPull = (rawPullPx + available.y * 0.68f).coerceIn(0f, maxPullPx)
-                    if (!crossedMidpoint && nextPull >= pullThresholdPx * 0.45f) {
-                        crossedMidpoint = true
+                if (!latestIsStatsOpen && source == NestedScrollSource.UserInput && atTop && available.y > 0f) {
+                    val nextPull = (sheetOffsetAnim.value + available.y * 0.68f).coerceIn(0f, maxPullPx)
+                    if (!pullState.crossedMidpoint && nextPull >= pullThresholdPx * 0.45f) {
+                        pullState.crossedMidpoint = true
                         CorkboardHaptics.sliceTick(context, view)
                     }
-                    if (!crossedThreshold && nextPull >= pullThresholdPx) {
-                        crossedThreshold = true
+                    if (!pullState.crossedThreshold && nextPull >= pullThresholdPx) {
+                        pullState.crossedThreshold = true
                         CorkboardHaptics.pullThresholdClick(context, view)
                     }
-                    rawPullPx = nextPull
+                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        sheetOffsetAnim.snapTo(nextPull)
+                    }
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (rawPullPx >= pullThresholdPx) {
-                    rawPullPx = 0f
-                    crossedMidpoint = false
-                    crossedThreshold = false
+                if (latestIsStatsOpen) return Velocity.Zero
+                val currentPull = sheetOffsetAnim.value
+                if (currentPull >= pullThresholdPx) {
+                    pullState.crossedMidpoint = false
+                    pullState.crossedThreshold = false
                     CorkboardHaptics.statsDrawerSnap(context, view)
-                    onOpenStats()
+                    latestOnOpenStats()
                     return available
                 }
-                if (rawPullPx > 0f) {
-                    rawPullPx = 0f
-                    crossedMidpoint = false
-                    crossedThreshold = false
+                if (currentPull > 0f) {
+                    pullState.crossedMidpoint = false
+                    pullState.crossedThreshold = false
+                    coroutineScope.launch {
+                        sheetOffsetAnim.animateTo(0f, SHEET_SPRING_SPEC)
+                    }
                 }
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (rawPullPx > 0f) {
-                    rawPullPx = 0f
-                    crossedMidpoint = false
-                    crossedThreshold = false
+                if (!latestIsStatsOpen && sheetOffsetAnim.value > 0f) {
+                    pullState.crossedMidpoint = false
+                    pullState.crossedThreshold = false
+                    coroutineScope.launch {
+                        sheetOffsetAnim.animateTo(0f, SHEET_SPRING_SPEC)
+                    }
                 }
                 return Velocity.Zero
             }
         }
     }
 
-    androidx.compose.foundation.layout.BoxWithConstraints(
+    // Only flips twice (on pull start & on full close), so dragging/animating triggers zero recompositions
+    val showBackdrop by remember {
+        derivedStateOf { latestIsStatsOpen || sheetOffsetAnim.value > 0.5f }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .nestedScroll(pullStatsNestedScroll)
+            .background(backgroundColor)
+            .clipToBounds()
+            .onSizeChanged { size ->
+                val nextHeight = size.height.toFloat()
+                if (nextHeight > 0f && nextHeight != containerHeightPx) {
+                    containerHeightPx = nextHeight
+                }
+            }
     ) {
-        val containerHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val targetOffsetPx = if (isStatsOpen) containerHeightPx else rawPullPx
-
-        val animatedOffsetPx by animateFloatAsState(
-            targetValue = targetOffsetPx,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "feedSheetOffset"
-        )
-
-        val revealFraction = (animatedOffsetPx / pullThresholdPx).coerceIn(0f, 1f)
-        val showBackdrop = isStatsOpen || animatedOffsetPx > 1f
-        val isSheetDetached = animatedOffsetPx > 1f && animatedOffsetPx < containerHeightPx - 1f
-        val topCornerRadius = (revealFraction * 28f).dp
-
-        // The real live StatsScreen sits directly underneath the Feed for a seamless zero-cut reveal
+        // The real live StatsScreen sits directly underneath the Feed for a seamless zero-cut reveal.
+        // Scale & alpha are applied strictly in the GPU Draw phase (zero per-frame recompositions).
         if (showBackdrop) {
-            val backdropScale = if (isStatsOpen) 1f else 0.96f + (revealFraction * 0.04f)
-            val backdropAlpha = if (isStatsOpen) 1f else (0.55f + revealFraction * 0.45f).coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = backdropScale
-                        scaleY = backdropScale
-                        alpha = backdropAlpha
+                        val offset = sheetOffsetAnim.value
+                        val reveal = (offset / pullThresholdPx).coerceIn(0f, 1f)
+                        val s = if (latestIsStatsOpen) 1f else 0.96f + (reveal * 0.04f)
+                        scaleX = s
+                        scaleY = s
+                        alpha = if (latestIsStatsOpen) 1f else (0.55f + reveal * 0.45f).coerceIn(0f, 1f)
                     }
             ) {
                 statsBackdrop()
             }
         }
 
-        // The entire Feed surface glides smoothly downward to uncover the real StatsScreen underneath
-        if (animatedOffsetPx < containerHeightPx - 1f) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = animatedOffsetPx
-                    },
-                shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
-                color = MaterialTheme.colorScheme.background,
-                shadowElevation = if (isSheetDetached) 14.dp else 0.dp
-            ) {
-                LazyVerticalStaggeredGrid(
+        // The entire Feed surface glides smoothly downward to uncover StatsScreen underneath.
+        // Kept composed while Stats is open so closing Stats slides back instantaneously with zero re-layout jank.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val offset = sheetOffsetAnim.value
+                    val maxH = containerHeightPx
+                    translationY = offset
+                    val isHidden = maxH > 0f && offset >= maxH - 0.5f
+                    alpha = if (isHidden) 0f else 1f
+                    val isDetached = offset > 0.5f && !isHidden
+                    if (isDetached) {
+                        clip = true
+                        shape = DETACHED_SHEET_SHAPE
+                        shadowElevation = detachedShadowPx
+                    } else {
+                        clip = false
+                        shadowElevation = 0f
+                    }
+                }
+                .background(backgroundColor)
+                .nestedScroll(pullStatsNestedScroll)
+        ) {
+            LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Adaptive(minSize = 340.dp),
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -462,15 +521,30 @@ fun FeedScreen(
             ) { index, item ->
                 when (item) {
                     is FeedListItem.EntryItem -> {
-                        SwoopInContainer(
-                            index = index,
-                            enabled = !hasAnimatedEntrance && index < 6
-                        ) {
+                        val entry = item.entry
+                        val onEdit = remember(entry, onEditEntry) { { onEditEntry(entry) } }
+                        val onToggleFav = remember(entry, onToggleFavorite) { { onToggleFavorite(entry) } }
+                        val onDelete = remember(entry, onDeleteEntry) { { onDeleteEntry(entry) } }
+                        if (!hasAnimatedEntrance && index < 6) {
+                            SwoopInContainer(
+                                index = index,
+                                enabled = true
+                            ) {
+                                EntryCard(
+                                    entry = entry,
+                                    onEdit = onEdit,
+                                    onToggleFavorite = onToggleFav,
+                                    onDelete = onDelete,
+                                    onImageClick = onImageClick,
+                                    customMoods = customMoods
+                                )
+                            }
+                        } else {
                             EntryCard(
-                                entry = item.entry,
-                                onEdit = { onEditEntry(item.entry) },
-                                onToggleFavorite = { onToggleFavorite(item.entry) },
-                                onDelete = { onDeleteEntry(item.entry) },
+                                entry = entry,
+                                onEdit = onEdit,
+                                onToggleFavorite = onToggleFav,
+                                onDelete = onDelete,
                                 onImageClick = onImageClick,
                                 customMoods = customMoods
                             )
@@ -481,7 +555,6 @@ fun FeedScreen(
                     }
                 }
             }
-        }
         }
         }
         }

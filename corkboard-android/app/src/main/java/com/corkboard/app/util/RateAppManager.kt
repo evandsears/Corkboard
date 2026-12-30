@@ -1,9 +1,11 @@
 package com.corkboard.app.util
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.google.android.play.core.review.ReviewManagerFactory
 import kotlin.random.Random
 
 object RateAppManager {
@@ -59,6 +61,24 @@ object RateAppManager {
             .edit()
             .putBoolean(KEY_DONT_ASK_AGAIN, true)
             .apply()
+    }
+
+    /**
+     * Launches Google Play's native In-App Review sheet.
+     * Falls back to opening the Play Store listing if the review flow cannot be requested
+     * (e.g. on devices without Google Play or sideloaded builds).
+     */
+    fun launchInAppReview(activity: Activity, fallbackToStore: Boolean = true) {
+        val manager = ReviewManagerFactory.create(activity)
+        manager.requestReviewFlow().addOnCompleteListener { task ->
+            if (task.isSuccessful) {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    manager.launchReviewFlow(activity, task.result)
+                }
+            } else if (fallbackToStore) {
+                openPlayStore(activity)
+            }
+        }
     }
 
     fun openPlayStore(context: Context) {

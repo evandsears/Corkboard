@@ -1,13 +1,13 @@
 import { Entry, MoodInfo } from '../types';
 
-export const CELL_W = 272;
-export const CELL_H = 282;
+export const CELL_W = 304;
+export const CELL_H = 308;
 export const NOTE_W = 204;
 
 // Minimum visual breathing room between adjacent cards (accounts for washi tape overhang & ±2.8° tilt)
-const CELL_INSET_X = 17; // >= 34px card-to-card horizontally
-const CELL_INSET_TOP = 18; // 10px washi tape + 8px top margin
-const CELL_INSET_BOTTOM = 16; // >= 24px to next card's washi tape (>= 34px card-to-card)
+const CELL_INSET_X = 20; // >= 40px card-to-card horizontally
+const CELL_INSET_TOP = 20; // 10px washi tape + 10px top margin
+const CELL_INSET_BOTTOM = 18; // >= 28px to next card's washi tape
 
 export interface BoardCellSlot {
   key: string;
@@ -225,9 +225,11 @@ export function getVisibleBoardSlots(
 }
 
 /**
- * Generates sparse, organically scattered corkboard decorations (Android emoji stickers,
+ * Generates organically scattered corkboard decorations (Android emoji stickers,
  * app-palette squiggles, and 2.5D pushpins) tucked into empty breathing room between notes.
- * Collision-checked against all visible notes so they never crowd or overlap cards.
+ * Enforces strict rotated bounding-box collision checks against conservative note bounds
+ * (including washi tape overhang, tilt, and text wrapping variance) and other decorations
+ * so posts never overlap emojis or shapes.
  */
 export function getVisibleBoardDecorations(
   slots: BoardCellSlot[],
@@ -235,108 +237,184 @@ export function getVisibleBoardDecorations(
 ): BoardDecorationSlot[] {
   if (slots.length === 0) return [];
 
-  const CLEARANCE = 8;
+  // Conservative safety margins around each note card:
+  // - Horizontal: ±2.8° card tilt + drop shadow
+  // - Top: 10px washi tape overhang + tilt
+  // - Bottom: multiline / font-scale height variance + tilt + drop shadow
+  const NOTE_PAD_X = 10;
+  const NOTE_PAD_TOP = 16;
+  const NOTE_PAD_BOTTOM = 24;
+
+  // Visual margin around each decoration (die-cut vinyl outline + cast shadow + breathing room)
+  const DEC_NOTE_CLEARANCE = 14;
+  const DEC_DEC_CLEARANCE = 10;
+
   const decorations: BoardDecorationSlot[] = [];
+  const placedBounds: Array<[number, number, number, number]> = [];
 
   for (const slot of slots) {
     const { gx, gy } = slot;
 
-    // Keep the board airy: only ~46% of cells spawn a decoration
+    // Keep the board airy while allowing larger decorations to find open pockets
     const spawnRoll = rand01(gx, gy, shuffleSeed, 11);
-    if (spawnRoll > 0.46) continue;
+    if (spawnRoll > 0.56) continue;
 
-    // Balanced mix: ~46% Android emojis, ~36% squiggles, ~18% pushpins
+    // Balanced mix: ~48% Android emojis, ~34% squiggles, ~18% pushpins
     const kindRoll = rand01(gx, gy, shuffleSeed, 12);
     let kind: BoardDecorationKind;
     let w: number;
     let h: number;
 
-    if (kindRoll < 0.46) {
+    if (kindRoll < 0.48) {
       kind = 'emoji';
-      // 3 distinct size tiers for expressive visual contrast (34px–64px)
+      // 3 distinct size tiers for expressive visual contrast (48px–84px)
       const tierRoll = rand01(gx, gy, shuffleSeed, 13);
       const jitter = rand01(gx, gy, shuffleSeed, 23);
       let size: number;
       if (tierRoll < 0.35) {
-        size = Math.round(34 + jitter * 6); // small: 34–40px
+        size = Math.round(48 + jitter * 8); // small: 48–56px
       } else if (tierRoll < 0.75) {
-        size = Math.round(44 + jitter * 8); // medium: 44–52px
+        size = Math.round(60 + jitter * 10); // medium: 60–70px
       } else {
-        size = Math.round(56 + jitter * 8); // large: 56–64px
+        size = Math.round(74 + jitter * 10); // large: 74–84px
       }
       w = size;
       h = size;
     } else if (kindRoll < 0.82) {
       kind = 'squiggle';
-      w = Math.round(48 + rand01(gx, gy, shuffleSeed, 13) * 14); // 48–62px
+      w = Math.round(68 + rand01(gx, gy, shuffleSeed, 13) * 20); // 68–88px
       h = Math.round(w * 0.65);
     } else {
       kind = 'pushpin';
-      const size = Math.round(24 + rand01(gx, gy, shuffleSeed, 13) * 6); // 24–30px
+      const size = Math.round(36 + rand01(gx, gy, shuffleSeed, 13) * 8); // 36–44px
       w = size;
       h = size;
     }
-
-    const rowStagger = Math.abs(gy) % 2 === 1 ? CELL_W * 0.48 : 0;
-    const cellLeft = gx * CELL_W + rowStagger;
-    const cellTop = gy * CELL_H;
-
-    // Pick from natural open pockets in the cell (right gutter, bottom gutter, or diagonal corner)
-    const preferRight = rand01(gx, gy, shuffleSeed, 14) < 0.45;
-    const candidates: Array<{ cx: number; cy: number }> = [];
-
-    const rightSpace = cellLeft + CELL_W - (slot.x + slot.w);
-    const bottomSpace = cellTop + CELL_H - (slot.y + slot.h);
-
-    const rightPocket = {
-      cx: slot.x + slot.w + Math.max(24, rightSpace * 0.6) + (rand01(gx, gy, shuffleSeed, 15) - 0.5) * 12,
-      cy: slot.y + slot.h * (0.25 + rand01(gx, gy, shuffleSeed, 16) * 0.55),
-    };
-    const bottomPocket = {
-      cx: slot.x + slot.w * (0.18 + rand01(gx, gy, shuffleSeed, 17) * 0.68),
-      cy: slot.y + slot.h + Math.max(26, bottomSpace * 0.55) + (rand01(gx, gy, shuffleSeed, 18) - 0.5) * 12,
-    };
-    const cornerPocket = {
-      cx: slot.x + slot.w + Math.max(20, rightSpace * 0.5) + (rand01(gx, gy, shuffleSeed, 24) - 0.5) * 10,
-      cy: slot.y + slot.h + Math.max(20, bottomSpace * 0.45) + (rand01(gx, gy, shuffleSeed, 25) - 0.5) * 10,
-    };
-
-    if (preferRight) {
-      candidates.push(rightPocket, bottomPocket, cornerPocket);
-    } else {
-      candidates.push(bottomPocket, rightPocket, cornerPocket);
-    }
-
-    let placed: { x: number; y: number } | null = null;
-    for (const c of candidates) {
-      const x = Math.round(c.cx - w / 2);
-      const y = Math.round(c.cy - h / 2);
-
-      // Ensure comfortable clearance from every visible note card
-      let overlaps = false;
-      for (const other of slots) {
-        if (
-          x < other.x + other.w + CLEARANCE &&
-          x + w > other.x - CLEARANCE &&
-          y < other.y + other.h + CLEARANCE &&
-          y + h > other.y - CLEARANCE
-        ) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        placed = { x, y };
-        break;
-      }
-    }
-
-    if (!placed) continue;
 
     const rot =
       kind === 'pushpin'
         ? (rand01(gx, gy, shuffleSeed, 19) - 0.5) * 24
         : (rand01(gx, gy, shuffleSeed, 19) - 0.5) * 32;
+
+    // Exact rotated axis-aligned bounding box for collision testing
+    const rad = Math.abs(rot) * (Math.PI / 180);
+    const cosA = Math.cos(rad);
+    const sinA = Math.sin(rad);
+    const rotHalfW = (w * cosA + h * sinA) / 2;
+    const rotHalfH = (w * sinA + h * cosA) / 2;
+
+    const rowStagger = Math.abs(gy) % 2 === 1 ? CELL_W * 0.48 : 0;
+    const cellLeft = gx * CELL_W + rowStagger;
+    const cellTop = gy * CELL_H;
+
+    const leftSpace = slot.x - cellLeft;
+    const rightSpace = cellLeft + CELL_W - (slot.x + slot.w);
+    const topSpace = slot.y - cellTop;
+    const bottomSpace = cellTop + CELL_H - (slot.y + slot.h);
+
+    const rightPocket = {
+      cx:
+        slot.x +
+        slot.w +
+        Math.max(rotHalfW + DEC_NOTE_CLEARANCE + NOTE_PAD_X, rightSpace * 0.55) +
+        (rand01(gx, gy, shuffleSeed, 15) - 0.5) * 14,
+      cy: slot.y + slot.h * (0.2 + rand01(gx, gy, shuffleSeed, 16) * 0.6),
+    };
+    const bottomPocket = {
+      cx: slot.x + slot.w * (0.15 + rand01(gx, gy, shuffleSeed, 17) * 0.7),
+      cy:
+        slot.y +
+        slot.h +
+        Math.max(rotHalfH + DEC_NOTE_CLEARANCE + NOTE_PAD_BOTTOM, bottomSpace * 0.55) +
+        (rand01(gx, gy, shuffleSeed, 18) - 0.5) * 14,
+    };
+    const cornerRightPocket = {
+      cx:
+        slot.x +
+        slot.w +
+        Math.max(rotHalfW + DEC_NOTE_CLEARANCE + 4, rightSpace * 0.5) +
+        (rand01(gx, gy, shuffleSeed, 24) - 0.5) * 10,
+      cy:
+        slot.y +
+        slot.h +
+        Math.max(rotHalfH + DEC_NOTE_CLEARANCE + 8, bottomSpace * 0.48) +
+        (rand01(gx, gy, shuffleSeed, 25) - 0.5) * 10,
+    };
+    const leftPocket = {
+      cx:
+        slot.x -
+        Math.max(rotHalfW + DEC_NOTE_CLEARANCE + NOTE_PAD_X, leftSpace * 0.55) +
+        (rand01(gx, gy, shuffleSeed, 26) - 0.5) * 12,
+      cy: slot.y + slot.h * (0.2 + rand01(gx, gy, shuffleSeed, 27) * 0.6),
+    };
+    const topPocket = {
+      cx: slot.x + slot.w * (0.15 + rand01(gx, gy, shuffleSeed, 28) * 0.7),
+      cy:
+        slot.y -
+        Math.max(rotHalfH + DEC_NOTE_CLEARANCE + NOTE_PAD_TOP, topSpace * 0.55) +
+        (rand01(gx, gy, shuffleSeed, 29) - 0.5) * 12,
+    };
+    const cornerLeftPocket = {
+      cx: slot.x - Math.max(rotHalfW + DEC_NOTE_CLEARANCE + 4, leftSpace * 0.5),
+      cy: slot.y + slot.h + Math.max(rotHalfH + DEC_NOTE_CLEARANCE + 8, bottomSpace * 0.48),
+    };
+
+    const preferRight = rand01(gx, gy, shuffleSeed, 14) < 0.48;
+    const candidates = preferRight
+      ? [rightPocket, bottomPocket, cornerRightPocket, leftPocket, topPocket, cornerLeftPocket]
+      : [bottomPocket, rightPocket, cornerRightPocket, topPocket, leftPocket, cornerLeftPocket];
+
+    let placed: { x: number; y: number } | null = null;
+    let placedBox: [number, number, number, number] | null = null;
+
+    for (const c of candidates) {
+      const decLeft = c.cx - rotHalfW - DEC_NOTE_CLEARANCE;
+      const decRight = c.cx + rotHalfW + DEC_NOTE_CLEARANCE;
+      const decTop = c.cy - rotHalfH - DEC_NOTE_CLEARANCE;
+      const decBottom = c.cy + rotHalfH + DEC_NOTE_CLEARANCE;
+
+      let overlaps = false;
+      for (const other of slots) {
+        if (
+          decLeft < other.x + other.w + NOTE_PAD_X &&
+          decRight > other.x - NOTE_PAD_X &&
+          decTop < other.y + other.h + NOTE_PAD_BOTTOM &&
+          decBottom > other.y - NOTE_PAD_TOP
+        ) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+
+      const rawLeft = c.cx - rotHalfW;
+      const rawRight = c.cx + rotHalfW;
+      const rawTop = c.cy - rotHalfH;
+      const rawBottom = c.cy + rotHalfH;
+      for (const prev of placedBounds) {
+        if (
+          rawLeft < prev[2] + DEC_DEC_CLEARANCE &&
+          rawRight > prev[0] - DEC_DEC_CLEARANCE &&
+          rawTop < prev[3] + DEC_DEC_CLEARANCE &&
+          rawBottom > prev[1] - DEC_DEC_CLEARANCE
+        ) {
+          overlaps = true;
+          break;
+        }
+      }
+
+      if (!overlaps) {
+        placed = {
+          x: Math.round(c.cx - w / 2),
+          y: Math.round(c.cy - h / 2),
+        };
+        placedBox = [rawLeft, rawTop, rawRight, rawBottom];
+        break;
+      }
+    }
+
+    if (!placed || !placedBox) continue;
+    placedBounds.push(placedBox);
 
     decorations.push({
       key: `dec-${gx},${gy}`,

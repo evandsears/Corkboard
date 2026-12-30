@@ -67,7 +67,7 @@ private val MONTH_LETTERS = listOf("J", "F", "M", "A", "M", "J", "J", "A", "S", 
 @Immutable
 private data class YearlyStatsSnapshot(
     val moodCounts: ImmutableMap<String, Int>,
-    val latestEntryByDate: Map<LocalDate, Entry>
+    val latestEntryByDayKey: ImmutableMap<Int, Entry>
 )
 
 @Composable
@@ -77,7 +77,8 @@ fun StatsScreen(
     customMoods: ImmutableList<CustomMood> = persistentListOf(),
     contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
     isAdFree: Boolean = false,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    isExpanded: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -87,11 +88,11 @@ fun StatsScreen(
 
     var selectedYear by remember { mutableIntStateOf(LocalDate.now().year) }
 
-    // Single-pass aggregation for the selected year (avoids repeated Instant/ZoneId conversions)
+    // Single-pass aggregation for the selected year (avoids repeated Instant/ZoneId/LocalDate allocations)
     val yearStats = remember(entries, selectedYear) {
         val zoneId = ZoneId.systemDefault()
         val counts = LinkedHashMap<String, Int>()
-        val latestByDate = HashMap<LocalDate, Entry>()
+        val latestByDayKey = HashMap<Int, Entry>()
 
         for (entry in entries) {
             val date = entry.createdAt?.toDate()?.toInstant()?.atZone(zoneId)?.toLocalDate() ?: continue
@@ -100,13 +101,14 @@ fun StatsScreen(
             entry.mood?.let { m ->
                 counts[m] = (counts[m] ?: 0) + 1
             }
-            // Entries are ordered descending; lastOrNull() in original code meant oldest entry for that day
-            latestByDate[date] = entry
+            // Entries are ordered descending; last write preserves oldest entry for that day
+            val dayKey = (date.monthValue - 1) * 32 + date.dayOfMonth
+            latestByDayKey[dayKey] = entry
         }
 
         YearlyStatsSnapshot(
             moodCounts = counts.toImmutableMap(),
-            latestEntryByDate = latestByDate
+            latestEntryByDayKey = latestByDayKey.toImmutableMap()
         )
     }
 
@@ -142,7 +144,8 @@ fun StatsScreen(
                         MoodDonutChartCard(
                             moodCounts = yearStats.moodCounts,
                             customMoods = customMoods,
-                            isCompact = isShort
+                            isCompact = isShort,
+                            animateEntrance = isExpanded
                         )
                     }
 
@@ -152,7 +155,7 @@ fun StatsScreen(
                     ) {
                         YearInPixelsCard(
                             selectedYear = selectedYear,
-                            latestEntryByDate = yearStats.latestEntryByDate,
+                            latestEntryByDayKey = yearStats.latestEntryByDayKey,
                             customMoods = customMoods,
                             isCompact = isShort
                         )
@@ -179,14 +182,15 @@ fun StatsScreen(
                 MoodDonutChartCard(
                     moodCounts = yearStats.moodCounts,
                     customMoods = customMoods,
-                    isCompact = isShort
+                    isCompact = isShort,
+                    animateEntrance = isExpanded
                 )
             }
 
             item(key = "year_in_pixels", contentType = "year_in_pixels") {
                 YearInPixelsCard(
                     selectedYear = selectedYear,
-                    latestEntryByDate = yearStats.latestEntryByDate,
+                    latestEntryByDayKey = yearStats.latestEntryByDayKey,
                     customMoods = customMoods,
                     isCompact = isShort
                 )
@@ -264,7 +268,8 @@ fun MoodDonutChartCard(
     moodCounts: ImmutableMap<String, Int>,
     customMoods: ImmutableList<CustomMood>,
     isCompact: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animateEntrance: Boolean = true
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -289,7 +294,8 @@ fun MoodDonutChartCard(
 
             MoodDonutChart(
                 moodCounts = moodCounts,
-                customMoods = customMoods
+                customMoods = customMoods,
+                animateEntrance = animateEntrance
             )
         }
     }
@@ -302,7 +308,7 @@ fun MoodDonutChartCard(
 @Composable
 fun YearInPixelsCard(
     selectedYear: Int,
-    latestEntryByDate: Map<LocalDate, Entry>,
+    latestEntryByDayKey: ImmutableMap<Int, Entry>,
     customMoods: ImmutableList<CustomMood>,
     isCompact: Boolean,
     modifier: Modifier = Modifier
@@ -310,8 +316,8 @@ fun YearInPixelsCard(
     val primaryColor = MaterialTheme.colorScheme.primary
     val emptyDotColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
 
-    // Precompute flat 31x12 dot color matrix once per year / entries / theme change
-    val pixelColors = remember(selectedYear, latestEntryByDate, customMoods, primaryColor, emptyDotColor) {
+    // Precompute flat 31x12 dot color matrix once per year / entries / theme change (zero LocalDate allocations)
+    val pixelColors = remember(selectedYear, latestEntryByDayKey, customMoods, primaryColor, emptyDotColor) {
         val monthLengths = IntArray(12) { m -> YearMonth.of(selectedYear, m + 1).lengthOfMonth() }
         Array<Color?>(31 * 12) { idx ->
             val dayIndex = idx / 12
@@ -320,8 +326,7 @@ fun YearInPixelsCard(
             if (day > monthLengths[monthIndex]) {
                 null
             } else {
-                val date = LocalDate.of(selectedYear, monthIndex + 1, day)
-                val entry = latestEntryByDate[date]
+                val entry = latestEntryByDayKey[monthIndex * 32 + day]
                 if (entry == null) {
                     emptyDotColor
                 } else {

@@ -328,10 +328,13 @@ fun MainScreen(
                         .fillMaxSize()
                         .hazeSource(state = hazeState)
                 ) {
+                    val isPagerScrollEnabled by remember(pagerState, isStatsDrawerOpen) {
+                        derivedStateOf { pagerState.currentPage != MainTab.BOARD.index && !isStatsDrawerOpen }
+                    }
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
-                        userScrollEnabled = pagerState.currentPage != MainTab.BOARD.index && !isStatsDrawerOpen,
+                        userScrollEnabled = isPagerScrollEnabled,
                         beyondViewportPageCount = 1,
                         key = { it }
                     ) { page ->
@@ -344,12 +347,14 @@ fun MainScreen(
                                 gridState = galleryGridState
                             )
                             MainTab.HOME.index -> {
-                                val statsDrawerPadding = PaddingValues(
-                                    start = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
-                                    end = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
-                                    top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 46.dp,
-                                    bottom = if (isTablet) innerPadding.calculateBottomPadding() + 24.dp else innerPadding.calculateBottomPadding() + (if (isShort) 54.dp else 80.dp)
-                                )
+                                val statsDrawerPadding = remember(isTablet, isShort, headerHeightDp, innerPadding) {
+                                    PaddingValues(
+                                        start = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+                                        end = if (isTablet) 24.dp else if (isShort) 12.dp else 16.dp,
+                                        top = (if (headerHeightDp > 0.dp) headerHeightDp else if (isShort) 76.dp else 108.dp) + 46.dp,
+                                        bottom = if (isTablet) innerPadding.calculateBottomPadding() + 24.dp else innerPadding.calculateBottomPadding() + (if (isShort) 54.dp else 80.dp)
+                                    )
+                                }
                                 FeedScreen(
                                     entries = entries,
                                     isLoading = isLoadingEntries,
@@ -372,7 +377,8 @@ fun MainScreen(
                                                 customMoods = customMoods,
                                                 contentPadding = statsDrawerPadding,
                                                 isAdFree = isAdFree,
-                                                listState = statsListState
+                                                listState = statsListState,
+                                                isExpanded = isStatsDrawerOpen
                                             )
 
                                             // Floating "Back to Feed" pill tucked neatly below the frosted header
@@ -561,7 +567,12 @@ fun MainScreen(
             onRateClick = {
                 viewModel.isRatePromptOpen.value = false
                 RateAppManager.markAsRated(context)
-                RateAppManager.openPlayStore(context)
+                val activity = context as? Activity
+                if (activity != null) {
+                    RateAppManager.launchInAppReview(activity)
+                } else {
+                    RateAppManager.openPlayStore(context)
+                }
             },
             onRemindLater = {
                 viewModel.isRatePromptOpen.value = false

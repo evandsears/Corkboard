@@ -79,7 +79,7 @@ fun RateAppBottomSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "Loving Corkboard? 📌",
+                text = "Enjoying Corkboard?",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -88,7 +88,7 @@ fun RateAppBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "If Corkboard is helping you capture your thoughts and stay organized, taking 30 seconds to rate us on Google Play makes a huge difference for our indie team!",
+                text = "If Corkboard has been helpful for your notes and memories, a quick rating on Google Play really helps out.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -113,7 +113,7 @@ fun RateAppBottomSheet(
                     .height(50.dp)
             ) {
                 Text(
-                    text = "Rate on Google Play ⭐",
+                    text = "Rate on Google Play",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp
                 )

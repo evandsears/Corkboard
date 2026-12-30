@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Heart, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CustomMood, Entry } from '../types';
@@ -16,7 +16,7 @@ interface EntryCardProps {
   className?: string;
 }
 
-export function EntryCard({
+export const EntryCard = React.memo(function EntryCard({
   entry,
   customMoods = [],
   onEdit,
@@ -25,16 +25,21 @@ export function EntryCard({
   onImageClick,
   className,
 }: EntryCardProps) {
-  const moodInfo = resolveMood(entry.mood, customMoods);
+  const moodInfo = useMemo(() => resolveMood(entry.mood, customMoods), [entry.mood, customMoods]);
+  const relativeTime = useMemo(() => formatRelativeTime(entry.createdAt), [entry.createdAt]);
   const isFav = entry.favorite === true;
 
-  const borderStyle = moodInfo
-    ? {
-        borderWidth: '1.5px',
-        borderStyle: 'solid',
-        borderColor: `${moodInfo.chartColor}73`, // ~45% alpha matching Android 0.45f
-      }
-    : undefined;
+  const borderStyle = useMemo(
+    () =>
+      moodInfo
+        ? {
+            borderWidth: '1.5px',
+            borderStyle: 'solid' as const,
+            borderColor: `${moodInfo.chartColor}73`, // ~45% alpha matching Android 0.45f
+          }
+        : undefined,
+    [moodInfo]
+  );
 
   return (
     <article
@@ -51,7 +56,7 @@ export function EntryCard({
         <div className="flex items-center gap-2 min-w-0">
           {moodInfo && <MoodPill mood={moodInfo} />}
           <span className="text-[11px] font-normal text-md-sys-color-on-surface-variant/75 truncate">
-            {formatRelativeTime(entry.createdAt)}
+            {relativeTime}
           </span>
         </div>
 
@@ -118,4 +123,4 @@ export function EntryCard({
       )}
     </article>
   );
-}
+});

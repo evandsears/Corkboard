@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
@@ -131,10 +131,15 @@ export function Feed({
   }, [onLoadMore, hasMore, loading, filteredEntries.length, activeFiltersCount]);
 
   const { totalPosts, totalPhotos, totalMoods } = useMemo(() => {
-    const distinctMoods = new Set(sourceEntries.map((e) => e.mood).filter(Boolean));
+    let photos = 0;
+    const distinctMoods = new Set<string>();
+    for (const e of sourceEntries) {
+      if (e.image && e.image.trim().length > 0) photos++;
+      if (e.mood) distinctMoods.add(e.mood);
+    }
     return {
       totalPosts: sourceEntries.length,
-      totalPhotos: sourceEntries.filter((e) => e.image && e.image.trim().length > 0).length,
+      totalPhotos: photos,
       totalMoods: distinctMoods.size,
     };
   }, [sourceEntries]);
@@ -148,7 +153,7 @@ export function Feed({
     return buckets;
   }, [filteredEntries, columnCount]);
 
-  const toggleFavorite = async (entry: Entry) => {
+  const toggleFavorite = useCallback(async (entry: Entry) => {
     if (!auth.currentUser) return;
     try {
       const entryRef = doc(db, 'users', auth.currentUser.uid, 'entries', entry.id);
@@ -156,7 +161,15 @@ export function Feed({
     } catch (error) {
       console.error('Error toggling favorite:', error);
     }
-  };
+  }, []);
+
+  const handleDeleteClick = useCallback((entry: Entry) => {
+    setEntryToDelete(entry);
+  }, []);
+
+  const handleImageClick = useCallback((img: string) => {
+    setExpandedImage(img);
+  }, []);
 
   const confirmDelete = async () => {
     if (!auth.currentUser || !entryToDelete) return;
@@ -388,8 +401,8 @@ export function Feed({
                   customMoods={customMoods}
                   onEdit={onEdit}
                   onToggleFavorite={toggleFavorite}
-                  onDelete={(e) => setEntryToDelete(e)}
-                  onImageClick={(img) => setExpandedImage(img)}
+                  onDelete={handleDeleteClick}
+                  onImageClick={handleImageClick}
                 />
               ))}
             </div>

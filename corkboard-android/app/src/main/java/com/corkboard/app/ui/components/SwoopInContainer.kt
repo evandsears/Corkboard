@@ -24,9 +24,7 @@ fun SwoopInContainer(
     content: @Composable () -> Unit
 ) {
     if (!enabled) {
-        Box(modifier = modifier) {
-            content()
-        }
+        content()
         return
     }
 

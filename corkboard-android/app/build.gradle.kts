@@ -11,8 +11,8 @@ android {
         applicationId = "com.evandsears.corkboard"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.3.0"
+        versionCode = 21
+        versionName = "2.3.1"
     }
 
     buildTypes {
@@ -105,6 +105,9 @@ dependencies {
 
   // Google Play In-App Billing (Pay to remove ads)
   implementation(libs.play.billing)
+
+  // Google Play In-App Review
+  implementation(libs.play.review)
 
   // Haze for frosted glass / backdrop blur
   implementation(libs.haze)

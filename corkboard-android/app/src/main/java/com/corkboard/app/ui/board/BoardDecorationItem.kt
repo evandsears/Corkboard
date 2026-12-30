@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -82,7 +83,12 @@ private val DARK_DECOR_PALETTE = listOf(
 )
 
 private val glyphPaint = Paint()
-private val emojiStickerCache = LruCache<String, ImageBitmap>(64)
+private data class DieCutStickerResult(
+    val bitmap: ImageBitmap,
+    val padPx: Int
+)
+
+private val emojiStickerCache = LruCache<String, DieCutStickerResult>(64)
 
 private fun resolveSupportedEmoji(index: Int): String {
     val (preferred, fallback) = EMOJI_STICKERS[index % EMOJI_STICKERS.size]
@@ -91,14 +97,16 @@ private fun resolveSupportedEmoji(index: Int): String {
 
 /**
  * Renders a native color emoji with a form-fitting die-cut white vinyl outline
- * and soft cast shadow into a cached [ImageBitmap].
+ * and soft cast shadow into a cached [DieCutStickerResult].
+ * Returns [padPx] so the caller can size the Image by `sizeDp + padDp * 2`
+ * and keep the emoji itself at true 1:1 scale instead of shrinking it inside the box.
  */
 private fun getOrCreateDieCutEmojiSticker(
     emoji: String,
     sizePx: Int,
     density: Float,
     isDark: Boolean
-): ImageBitmap {
+): DieCutStickerResult {
     val bucketSizePx = ((sizePx + 7) / 8) * 8
     val cacheKey = "$emoji|$bucketSizePx|$isDark"
     emojiStickerCache.get(cacheKey)?.let { return it }
@@ -109,11 +117,11 @@ private fun getOrCreateDieCutEmojiSticker(
     val pad = ceil(strokePx + shadowBlurPx + shadowOffsetYPx + 2f).toInt()
     val totalSize = (bucketSizePx + pad * 2).coerceAtLeast(32)
 
-    // 1. Render raw native color emoji centered
+    // 1. Render raw native color emoji centered at true bucketSizePx scale
     val rawBitmap = Bitmap.createBitmap(totalSize, totalSize, Bitmap.Config.ARGB_8888)
     val rawCanvas = AndroidCanvas(rawBitmap)
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = bucketSizePx * 0.78f
+        textSize = bucketSizePx * 0.86f
         textAlign = Paint.Align.CENTER
     }
     val fm = textPaint.fontMetrics
@@ -160,9 +168,12 @@ private fun getOrCreateDieCutEmojiSticker(
     rawBitmap.recycle()
     outlineBitmap.recycle()
 
-    val imageBitmap = finalBitmap.asImageBitmap()
-    emojiStickerCache.put(cacheKey, imageBitmap)
-    return imageBitmap
+    val result = DieCutStickerResult(
+        bitmap = finalBitmap.asImageBitmap(),
+        padPx = pad
+    )
+    emojiStickerCache.put(cacheKey, result)
+    return result
 }
 
 @Composable
@@ -233,7 +244,7 @@ private fun EmojiStickerArt(
 ) {
     val density = LocalDensity.current
     val sizePx = with(density) { sizeDp.dp.toPx().roundToInt() }
-    val stickerBitmap = remember(emoji, sizePx, density.density, isDark) {
+    val sticker = remember(emoji, sizePx, density.density, isDark) {
         getOrCreateDieCutEmojiSticker(
             emoji = emoji,
             sizePx = sizePx,
@@ -241,12 +252,13 @@ private fun EmojiStickerArt(
             isDark = isDark
         )
     }
+    val padDp = with(density) { sticker.padPx.toDp() }
 
     Image(
-        bitmap = stickerBitmap,
+        bitmap = sticker.bitmap,
         contentDescription = null,
         contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.requiredSize(sizeDp.dp + padDp * 2)
     )
 }
 

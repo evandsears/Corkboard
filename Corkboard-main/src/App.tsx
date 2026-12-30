@@ -134,6 +134,11 @@ export default function App() {
     setPostsLimit((prev) => Math.min(prev + 20, 9990));
   }, []);
 
+  const handleEditEntry = useCallback((entry: Entry) => {
+    setEditingEntry(entry);
+    setIsComposeOpen(true);
+  }, []);
+
   const handleSelectTab = useCallback(
     (tabId: TabView) => {
       if (view !== tabId) {
@@ -488,10 +493,7 @@ export default function App() {
                   loading={loadingEntries}
                   hasMore={hasMore}
                   onLoadMore={handleLoadMore}
-                  onEdit={(entry) => {
-                    setEditingEntry(entry);
-                    setIsComposeOpen(true);
-                  }}
+                  onEdit={handleEditEntry}
                 />
               )}
               {view === 'calendar' && (
@@ -506,10 +508,7 @@ export default function App() {
                   entries={allEntries}
                   customMoods={customMoods}
                   loading={loadingAllEntries}
-                  onEdit={(entry) => {
-                    setEditingEntry(entry);
-                    setIsComposeOpen(true);
-                  }}
+                  onEdit={handleEditEntry}
                 />
               )}
               {view === 'board' && (
@@ -517,10 +516,7 @@ export default function App() {
                   entries={allEntries}
                   customMoods={customMoods}
                   loading={loadingAllEntries}
-                  onEdit={(entry) => {
-                    setEditingEntry(entry);
-                    setIsComposeOpen(true);
-                  }}
+                  onEdit={handleEditEntry}
                 />
               )}
             </motion.div>

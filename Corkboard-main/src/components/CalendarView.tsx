@@ -33,7 +33,10 @@ interface BubblyMoodDonutChartProps {
   customMoods: CustomMood[];
 }
 
-function BubblyMoodDonutChart({ entriesInYear, customMoods }: BubblyMoodDonutChartProps) {
+const BubblyMoodDonutChart = React.memo(function BubblyMoodDonutChart({
+  entriesInYear,
+  customMoods,
+}: BubblyMoodDonutChartProps) {
   const [selectedSliceKey, setSelectedSliceKey] = useState<string | null>(null);
   const [isOtherExpanded, setIsOtherExpanded] = useState(false);
 
@@ -103,6 +106,51 @@ function BubblyMoodDonutChart({ entriesInYear, customMoods }: BubblyMoodDonutCha
     [displaySlices, selectedSliceKey]
   );
 
+  // Donut geometry constants matching Android MoodDonutChart.kt
+  const size = 256;
+  const cx = size / 2;
+  const cy = size / 2;
+  const strokeWidth = 24;
+  const radius = (size - strokeWidth - 16) / 2;
+
+  const arcSegments = useMemo(() => {
+    if (displaySlices.length <= 1) return [];
+    const capAngleDeg = Math.asin(Math.min(1, strokeWidth / 2 / radius)) * (180 / Math.PI);
+    const visualGapDeg = displaySlices.length <= 3 ? 9 : displaySlices.length <= 5 ? 7.5 : 6.5;
+    const gapBetweenCentersDeg = 2 * capAngleDeg + visualGapDeg;
+    const totalGapDeg = displaySlices.length * gapBetweenCentersDeg;
+    const availableSweepDeg = Math.max(60, 360 - totalGapDeg);
+
+    const minSweep = 4;
+    const rawSweeps = displaySlices.map((s) => s.percentage * availableSweepDeg);
+    const hasSmall = rawSweeps.some((s) => s < minSweep);
+    const smallCount = rawSweeps.filter((s) => s < minSweep).length;
+    const remainingPctSum =
+      displaySlices
+        .filter((s) => s.percentage * availableSweepDeg >= minSweep)
+        .reduce((acc, s) => acc + s.percentage, 0) || 0.001;
+    const remainingDeg = availableSweepDeg - smallCount * minSweep;
+
+    const sweeps = displaySlices.map((s) => {
+      if (hasSmall) {
+        return s.percentage * availableSweepDeg < minSweep
+          ? minSweep
+          : (s.percentage / remainingPctSum) * remainingDeg;
+      }
+      return s.percentage * availableSweepDeg;
+    });
+
+    let currentAngle = -90;
+    return displaySlices.map((slice, i) => {
+      const sweep = sweeps[i];
+      const startAngle = currentAngle + capAngleDeg;
+      const endAngle = startAngle + sweep;
+      const pathData = describeArc(cx, cy, radius, startAngle, endAngle);
+      currentAngle += sweep + gapBetweenCentersDeg;
+      return { slice, pathData };
+    });
+  }, [displaySlices, cx, cy, radius, strokeWidth]);
+
   if (totalCount === 0) {
     return (
       <div className="py-10 text-center flex flex-col items-center gap-1">
@@ -115,48 +163,6 @@ function BubblyMoodDonutChart({ entriesInYear, customMoods }: BubblyMoodDonutCha
       </div>
     );
   }
-
-  // Donut geometry constants matching Android MoodDonutChart.kt
-  const size = 256;
-  const cx = size / 2;
-  const cy = size / 2;
-  const strokeWidth = 24;
-  const radius = (size - strokeWidth - 16) / 2;
-
-  const capAngleDeg = Math.asin(Math.min(1, strokeWidth / 2 / radius)) * (180 / Math.PI);
-  const visualGapDeg = displaySlices.length <= 3 ? 9 : displaySlices.length <= 5 ? 7.5 : 6.5;
-  const gapBetweenCentersDeg = 2 * capAngleDeg + visualGapDeg;
-  const totalGapDeg = displaySlices.length === 1 ? 0 : displaySlices.length * gapBetweenCentersDeg;
-  const availableSweepDeg = Math.max(60, 360 - totalGapDeg);
-
-  const minSweep = 4;
-  const rawSweeps = displaySlices.map((s) => s.percentage * availableSweepDeg);
-  const hasSmall = rawSweeps.some((s) => s < minSweep);
-  const smallCount = rawSweeps.filter((s) => s < minSweep).length;
-  const remainingPctSum =
-    displaySlices
-      .filter((s) => s.percentage * availableSweepDeg >= minSweep)
-      .reduce((acc, s) => acc + s.percentage, 0) || 0.001;
-  const remainingDeg = availableSweepDeg - smallCount * minSweep;
-
-  const sweeps = displaySlices.map((s) => {
-    if (hasSmall) {
-      return s.percentage * availableSweepDeg < minSweep
-        ? minSweep
-        : (s.percentage / remainingPctSum) * remainingDeg;
-    }
-    return s.percentage * availableSweepDeg;
-  });
-
-  let currentAngle = -90;
-  const arcSegments = displaySlices.map((slice, i) => {
-    const sweep = sweeps[i];
-    const startAngle = currentAngle + capAngleDeg;
-    const endAngle = startAngle + sweep;
-    const pathData = describeArc(cx, cy, radius, startAngle, endAngle);
-    currentAngle += sweep + gapBetweenCentersDeg;
-    return { slice, pathData };
-  });
 
   return (
     <div className="w-full flex flex-col items-center gap-6">
@@ -354,12 +360,22 @@ function BubblyMoodDonutChart({ entriesInYear, customMoods }: BubblyMoodDonutCha
       </div>
     </div>
   );
-}
+});
 
 interface CalendarViewProps {
   entries: Entry[];
   customMoods?: CustomMood[];
   loading?: boolean;
+}
+
+const MONTH_LETTERS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+
+interface PixelCell {
+  monthIndex: number;
+  valid: boolean;
+  color?: string;
+  hasEntries?: boolean;
+  tooltip?: string;
 }
 
 export function CalendarView({ entries, customMoods = [], loading }: CalendarViewProps) {
@@ -375,26 +391,67 @@ export function CalendarView({ entries, customMoods = [], loading }: CalendarVie
     [year]
   );
 
-  // Filter entries to selectedYear just like Android StatsScreen.kt!
-  const entriesInYear = useMemo(() => {
-    return entries.filter((e) => {
-      if (!e.createdAt) return false;
+  // Single-pass filter + day-key indexing for the selected year (matching Android StatsScreen.kt)
+  const { entriesInYear, entriesByDayKey } = useMemo(() => {
+    const filtered: Entry[] = [];
+    const byDayKey = new Map<number, Entry[]>();
+    for (const e of entries) {
+      if (!e.createdAt) continue;
       const d = e.createdAt.toDate ? e.createdAt.toDate() : new Date((e.createdAt as any).seconds * 1000);
-      return d.getFullYear() === year;
-    });
+      if (d.getFullYear() !== year) continue;
+      filtered.push(e);
+      const dayKey = d.getMonth() * 32 + d.getDate();
+      const arr = byDayKey.get(dayKey);
+      if (arr) {
+        arr.push(e);
+      } else {
+        byDayKey.set(dayKey, [e]);
+      }
+    }
+    return { entriesInYear: filtered, entriesByDayKey: byDayKey };
   }, [entries, year]);
 
-  const entriesByDate = useMemo(() => {
-    const map = new Map<string, Entry[]>();
-    entriesInYear.forEach((e) => {
-      const d = e.createdAt.toDate ? e.createdAt.toDate() : new Date((e.createdAt as any).seconds * 1000);
-      const dateStr = format(d, 'yyyy-MM-dd');
-      const arr = map.get(dateStr) || [];
-      arr.push(e);
-      map.set(dateStr, arr);
-    });
-    return map;
-  }, [entriesInYear]);
+  // Precompute the 31x12 Year-in-Pixels matrix once per year / entries / customMoods change
+  const pixelRows = useMemo(() => {
+    const monthLengths = months.map((mDate) => getDaysInMonth(mDate));
+    const rows: { dayNumber: number; cells: PixelCell[] }[] = [];
+
+    for (let dayIndex = 0; dayIndex < 31; dayIndex++) {
+      const dayNumber = dayIndex + 1;
+      const cells: PixelCell[] = [];
+
+      for (let monthIndex = 0; monthIndex < 12; monthIndex++) {
+        if (dayNumber > monthLengths[monthIndex]) {
+          cells.push({ monthIndex, valid: false });
+          continue;
+        }
+
+        const dayEntries = entriesByDayKey.get(monthIndex * 32 + dayNumber);
+        const latestMoodRaw = dayEntries?.find((e) => e.mood)?.mood;
+        const moodInfo = latestMoodRaw ? resolveMood(latestMoodRaw, customMoods) : null;
+        const dateLabel = format(new Date(year, monthIndex, dayNumber), 'MMM d, yyyy');
+        const entryCount = dayEntries ? dayEntries.length : 0;
+
+        const tooltip = moodInfo
+          ? `${dateLabel}: ${moodInfo.emoji} ${moodInfo.label}`
+          : entryCount > 0
+          ? `${dateLabel}: ${entryCount} ${entryCount === 1 ? 'entry' : 'entries'}`
+          : dateLabel;
+
+        cells.push({
+          monthIndex,
+          valid: true,
+          color: moodInfo?.chartColor,
+          hasEntries: entryCount > 0,
+          tooltip,
+        });
+      }
+
+      rows.push({ dayNumber, cells });
+    }
+
+    return rows;
+  }, [months, entriesByDayKey, customMoods, year]);
 
   const changeYear = (delta: number) => {
     setYearDir(delta);
@@ -470,12 +527,12 @@ export function CalendarView({ entries, customMoods = [], loading }: CalendarVie
         <div className="flex items-center w-full">
           <div className="w-6 shrink-0" />
           <div className="flex-1 grid grid-cols-12">
-            {months.map((mDate, idx) => (
+            {MONTH_LETTERS.map((letter, idx) => (
               <div
                 key={idx}
                 className="flex items-center justify-center text-[10px] font-bold text-md-sys-color-on-surface-variant/70"
               >
-                {format(mDate, 'MMM').charAt(0)}
+                {letter}
               </div>
             ))}
           </div>
@@ -483,57 +540,35 @@ export function CalendarView({ entries, customMoods = [], loading }: CalendarVie
 
         {/* 31 Day Rows */}
         <div className="flex flex-col gap-[3px]">
-          {Array.from({ length: 31 }).map((_, dayIndex) => {
-            const dayNumber = dayIndex + 1;
-            return (
-              <div key={dayNumber} className="flex items-center w-full h-[15px]">
-                <div className="w-6 shrink-0 text-[10px] font-bold text-md-sys-color-on-surface-variant/60">
-                  {dayNumber}
-                </div>
-                <div className="flex-1 grid grid-cols-12 items-center">
-                  {months.map((mDate, monthIndex) => {
-                    const daysInMonth = getDaysInMonth(mDate);
-                    if (dayNumber > daysInMonth) {
-                      return <div key={monthIndex} className="h-[14px]" />;
-                    }
-
-                    const dateObj = new Date(year, monthIndex, dayNumber);
-                    const dateStr = format(dateObj, 'yyyy-MM-dd');
-                    const dayEntries = entriesByDate.get(dateStr) || [];
-                    // Android entries are descending (newest first), or check last/first mood
-                    const latestMoodRaw = dayEntries.find((e) => e.mood)?.mood;
-                    const moodInfo = latestMoodRaw ? resolveMood(latestMoodRaw, customMoods) : null;
-
-                    const tooltip = moodInfo
-                      ? `${format(dateObj, 'MMM d, yyyy')}: ${moodInfo.emoji} ${moodInfo.label}`
-                      : dayEntries.length > 0
-                      ? `${format(dateObj, 'MMM d, yyyy')}: ${dayEntries.length} ${dayEntries.length === 1 ? 'entry' : 'entries'}`
-                      : format(dateObj, 'MMM d, yyyy');
-
-                    return (
-                      <div key={monthIndex} className="flex items-center justify-center h-[14px]">
-                        <div
-                          title={tooltip}
-                          style={
-                            moodInfo
-                              ? { backgroundColor: moodInfo.chartColor }
-                              : undefined
-                          }
-                          className={cn(
-                            'w-[11px] h-[11px] sm:w-[12px] sm:h-[12px] rounded-full transition-transform hover:scale-125',
-                            !moodInfo &&
-                              (dayEntries.length > 0
-                                ? 'bg-md-sys-color-primary'
-                                : 'bg-md-sys-color-surface-variant/40')
-                          )}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
+          {pixelRows.map(({ dayNumber, cells }) => (
+            <div key={dayNumber} className="flex items-center w-full h-[15px]">
+              <div className="w-6 shrink-0 text-[10px] font-bold text-md-sys-color-on-surface-variant/60">
+                {dayNumber}
               </div>
-            );
-          })}
+              <div className="flex-1 grid grid-cols-12 items-center">
+                {cells.map((cell) => {
+                  if (!cell.valid) {
+                    return <div key={cell.monthIndex} className="h-[14px]" />;
+                  }
+                  return (
+                    <div key={cell.monthIndex} className="flex items-center justify-center h-[14px]">
+                      <div
+                        title={cell.tooltip}
+                        style={cell.color ? { backgroundColor: cell.color } : undefined}
+                        className={cn(
+                          'w-[11px] h-[11px] sm:w-[12px] sm:h-[12px] rounded-full transition-transform hover:scale-125',
+                          !cell.color &&
+                            (cell.hasEntries
+                              ? 'bg-md-sys-color-primary'
+                              : 'bg-md-sys-color-surface-variant/40')
+                        )}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>
